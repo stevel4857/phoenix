@@ -1,0 +1,129 @@
+:root {
+    --ink: #1c2430;
+    --paper: #f4f0e6;
+    --sea: #1f6f8b;
+    --card: #fffdf8;
+    --line: #e2d9c8;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.5;
+}
+
+.site-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 32px;
+    border-bottom: 1px solid var(--line);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: inherit;
+    text-decoration: none;
+    font-weight: 700;
+}
+
+.brand img {
+    width: 28px;
+    height: 28px;
+}
+
+nav {
+    display: flex;
+    gap: 16px;
+}
+
+nav a {
+    color: var(--sea);
+    text-decoration: none;
+}
+
+main {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 40px 32px 64px;
+}
+
+#hero {
+    color: #1c2430;
+}
+
+#about-hero {
+    color: #1c2430;
+}
+
+.hero h1 {
+    font-size: 48px;
+    line-height: 1.05;
+    margin: 8px 0 12px;
+}
+
+.eyebrow {
+    margin: 0;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-size: 12px;
+    font-family: "Segoe UI", sans-serif;
+    color: var(--sea);
+}
+
+.lede {
+    font-size: 20px;
+    max-width: 36em;
+}
+
+.projects {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 28px;
+}
+
+.card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+}
+
+.card h2 {
+    margin: 0 0 6px;
+    font-size: 22px;
+}
+
+.card p {
+    margin: 0;
+}
+
+.generated-note {
+    margin-top: 28px;
+    padding: 12px 14px;
+    border: 1px dashed #b08968;
+    background: #fff7ee;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 14px;
+}
+
+.about-copy h2 {
+    font-size: 28px;
+}
+
+footer {
+    border-top: 1px solid var(--line);
+    padding: 16px 32px 28px;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+    color: #5c6570;
+}

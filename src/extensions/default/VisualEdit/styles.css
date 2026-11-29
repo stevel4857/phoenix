@@ -1,0 +1,14 @@
+/* Toolbar control for the community Visual Edit mode. Page overlays live in the preview document. */
+
+#visualEditToggleButton {
+    color: var(--lp-toolbar-fg, #a0a0a0);
+}
+
+#visualEditToggleButton.selected {
+    color: #4aa3ff;
+}
+
+#visualEditToggleButton .visual-edit-icon {
+    font-size: 13px;
+    line-height: 1;
+}

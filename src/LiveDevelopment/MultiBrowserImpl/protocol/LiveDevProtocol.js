@@ -47,6 +47,9 @@ define(function (require, exports, module) {
         DocumentObserver      = require("text!LiveDevelopment/BrowserScripts/DocumentObserver.js"),
         LanguageManager     = require("language/LanguageManager"),
         RemoteFunctions       = require("text!LiveDevelopment/BrowserScripts/RemoteFunctions.js"),
+        // Community Visual Edit overlay. Inactive until that extension turns it on.
+        // This is not the entitlement-gated live edit mode.
+        VisualEditPageScript  = require("text!extensions/default/VisualEdit/VisualEditPage.js"),
         EditorManager         = require("editor/EditorManager"),
         LiveDevMultiBrowser   = require("LiveDevelopment/LiveDevMultiBrowser"),
         PreferencesManager  = require("preferences/PreferencesManager"),
@@ -570,6 +573,7 @@ define(function (require, exports, module) {
         return transportScript +
             "\n" + LiveDevProtocolRemote + "\n" +
             remoteFunctionsScript +
+            "\n;" + VisualEditPageScript + "\n" +
             SEAL_REMOTE_SCRIPT;
     }
 

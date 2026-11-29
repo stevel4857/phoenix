@@ -24,7 +24,8 @@
     "QuickView",
     "SVGCodeHints",
     "UrlCodeHints",
-    "HealthData"
+    "HealthData",
+    "VisualEdit"
   ],
   "desktopOnly": [
     "Git",
