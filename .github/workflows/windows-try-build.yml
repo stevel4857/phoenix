@@ -1,0 +1,60 @@
+# Unsigned Windows installer for this fork's current branch.
+# The official Phoenix installer is signed in phcode-dev/phoenix-desktop and
+# needs private certificates this fork does not have. This job strips that
+# signing setting and uploads an NSIS installer as a workflow artifact.
+name: Windows try-it installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cursor/visual-edit-live-preview-77a3
+    paths:
+      - .github/workflows/windows-try-build.yml
+      - src/extensions/default/VisualEdit/**
+      - scripts/setup-dev.js
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out this fork as the phoenix folder
+        uses: actions/checkout@v4
+        with:
+          path: phoenix
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.85.1
+
+      - name: Build the community editor package
+        working-directory: phoenix
+        run: |
+          npm ci
+          npm run release:dev
+
+      - name: Clone the public desktop shell
+        run: git clone --depth 1 https://github.com/phcode-dev/phoenix-desktop.git phoenix-desktop
+
+      - name: Turn off code signing for this unsigned fork build
+        run: node phoenix/scripts/unsign-desktop-config.js phoenix-desktop/src-tauri/tauri.conf.json
+
+      - name: Build the Windows installer
+        working-directory: phoenix-desktop
+        run: |
+          npm ci
+          npm run releaseDistBundle
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-visual-edit-windows
+          if-no-files-found: error
+          path: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
