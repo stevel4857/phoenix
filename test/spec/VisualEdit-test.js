@@ -175,6 +175,81 @@ define(function (require, exports, module) {
             expect(VisualEditSource.minimalEdit("same", "same")).toBeNull();
         });
 
+        it("edits the heading inside section.listings .sec-head", function () {
+            const page = [
+                "<section class=\"listings\">",
+                "  <div class=\"sec-head\">",
+                "    <h2>Homes and land for sale</h2>",
+                "  </div>",
+                "</section>"
+            ].join("\n");
+            const heading = rangeOf(page, "<h2>Homes and land for sale</h2>");
+            const next = VisualEditSource.replaceDirectText(
+                page.slice(heading[0], heading[1]),
+                "Homes and land for sale",
+                0,
+                "Land and homes"
+            );
+            expect(next).toBe("<h2>Land and homes</h2>");
+        });
+
+        it("reorders cards inside .listing-grid", function () {
+            const page = [
+                "<div class=\"listing-grid\">",
+                "  <article id=\"card-a\">A</article>",
+                "  <article id=\"card-b\">B</article>",
+                "  <article id=\"card-c\">C</article>",
+                "</div>"
+            ].join("\n");
+            const cardC = rangeOf(page, "<article id=\"card-c\">C</article>");
+            const cardA = rangeOf(page, "<article id=\"card-a\">A</article>");
+            const moved = VisualEditSource.moveElement(
+                page,
+                cardC[0],
+                cardC[1],
+                VisualEditSource.destinationBefore(page, cardA[0])
+            );
+            expect(moved.indexOf("card-c")).toBeLessThan(moved.indexOf("card-a"));
+            expect(moved.indexOf("card-a")).toBeLessThan(moved.indexOf("card-b"));
+        });
+
+        it("points an img, its srcset, and a picture at the new file", function () {
+            expect(VisualEditSource.rewriteImageMarkup(
+                "<img src=\"old.jpg\" alt=\"Home\">",
+                "images/photo.jpg"
+            )).toBe("<img src=\"images/photo.jpg\" alt=\"Home\">");
+            expect(VisualEditSource.rewriteImageMarkup(
+                "<picture><source srcset=\"wide.jpg 800w\"><img src=\"old.jpg\" alt=\"Home\"></picture>",
+                "images/photo.jpg"
+            )).toBe("<picture><source srcset=\"images/photo.jpg\"><img src=\"images/photo.jpg\" alt=\"Home\"></picture>");
+        });
+
+        it("builds a relative image url and avoids an existing file name", function () {
+            expect(VisualEditSource.relativeUrl(
+                "D:/work/yourgenerationteam-old-2026-11-19/public/index.html",
+                "D:/work/yourgenerationteam-old-2026-11-19/public/images/photo.jpg"
+            )).toBe("images/photo.jpg");
+            expect(VisualEditSource.imageDirCandidates(
+                "D:/work/yourgenerationteam-old-2026-11-19/public",
+                "D:/work/yourgenerationteam-old-2026-11-19/public/index.html",
+                "images/hero.jpg"
+            )).toEqual(["D:/work/yourgenerationteam-old-2026-11-19/public/images"]);
+            expect(VisualEditSource.imageDirCandidates(
+                "D:/work/site/public",
+                "D:/work/site/public/index.html",
+                "https://cdn.example/a.jpg"
+            )).toEqual([
+                "D:/work/site/public/images",
+                "D:/work/site/public/assets"
+            ]);
+            expect(VisualEditSource.uniqueFileName(["photo.jpg", "photo-2.jpg"], "photo.jpg"))
+                .toBe("photo-3.jpg");
+            expect(VisualEditSource.cssBackgroundValue("images/photo.jpg"))
+                .toBe("url(\"images/photo.jpg\")");
+            expect(VisualEditSource.isImageFileName("D:/pictures/Home.PNG")).toBe(true);
+            expect(VisualEditSource.isImageFileName("notes.txt")).toBe(false);
+        });
+
         it("keeps a greater-than sign inside an attribute out of the text", function () {
             const scanned = VisualEditSource.scanElement('<div title="a>b">z</div>');
             expect(scanned.children.length).toBe(1);

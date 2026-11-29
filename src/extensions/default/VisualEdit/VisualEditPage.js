@@ -89,6 +89,16 @@
     let marginInput = null;
     let paddingLabel = null;
     let paddingInput = null;
+    let editTextBtn = null;
+    let dragBtn = null;
+    let replaceBtn = null;
+    let altLabel = null;
+    let altInput = null;
+    let marginBox = null;
+    let paddingOutline = null;
+    let fileInput = null;
+    let nativeDialog = false;
+    let imageInfo = null;
 
     function textOf(key) {
         return strings[key] || "";
@@ -124,14 +134,19 @@
             "border-radius:4px;padding:3px 6px;color:#202124;background:#fff;}",
             ".ph-visual-edit-bar input[type=color]{width:28px;height:22px;padding:0;border:1px solid #dadce0;",
             "background:#fff;}",
-            ".ph-visual-edit-drop{position:fixed;height:3px;background:#1a73e8;border-radius:2px;",
-            "pointer-events:none;z-index:2147483003;}",
+            ".ph-visual-edit-drop{position:fixed;height:4px;background:#1a73e8;border-radius:2px;",
+            "box-shadow:0 0 0 1px #fff;pointer-events:none;z-index:2147483003;}",
             ".ph-visual-edit-dropbox{position:fixed;box-sizing:border-box;border:2px dashed #1a73e8;",
-            "pointer-events:none;z-index:2147483003;}",
+            "background:transparent;pointer-events:none;z-index:2147483003;}",
+            ".ph-visual-edit-margin,.ph-visual-edit-padding{position:fixed;box-sizing:border-box;",
+            "background:transparent;pointer-events:none;z-index:2147482998;}",
+            ".ph-visual-edit-margin{border:1px solid rgba(246,178,107,.8);}",
+            ".ph-visual-edit-padding{border:1px solid rgba(147,196,125,.85);}",
             ".ph-visual-edit-mode{position:fixed;top:8px;right:8px;z-index:2147483002;background:#1a73e8;",
             "color:#fff;font:12px/1 ui-sans-serif,sans-serif;padding:6px 10px;border-radius:999px;",
             "pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.2);}",
-            ".ph-visual-edit-text{outline:2px solid #1a73e8;outline-offset:1px;}"
+            ".ph-visual-edit-editing{caret-color:#1a73e8;cursor:text;outline:2px solid #1a73e8;",
+            "outline-offset:1px;-webkit-user-select:text;user-select:text;}"
         ].join("");
         (document.head || document.documentElement).appendChild(style);
     }
@@ -158,6 +173,12 @@
         dropBox = document.createElement("div");
         dropBox.className = "ph-visual-edit-dropbox";
         dropBox.hidden = true;
+        marginBox = document.createElement("div");
+        marginBox.className = "ph-visual-edit-margin";
+        marginBox.hidden = true;
+        paddingOutline = document.createElement("div");
+        paddingOutline.className = "ph-visual-edit-padding";
+        paddingOutline.hidden = true;
         modeChip = document.createElement("div");
         modeChip.className = "ph-visual-edit-mode";
         modeChip.hidden = true;
@@ -190,22 +211,80 @@
         paddingLabel.appendChild(paddingInput);
         srcLabel.appendChild(srcInput);
         hrefLabel.appendChild(hrefInput);
+        altLabel = fieldLabel();
+        altInput = textField();
+        altLabel.appendChild(altInput);
+        editTextBtn = document.createElement("button");
+        editTextBtn.type = "button";
+        dragBtn = document.createElement("button");
+        dragBtn.type = "button";
+        dragBtn.draggable = false;
+        replaceBtn = document.createElement("button");
+        replaceBtn.type = "button";
+        fileInput = document.createElement("input");
+        fileInput.type = "file";
+        fileInput.accept = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif";
+        fileInput.hidden = true;
+        bar.appendChild(dragBtn);
+        bar.appendChild(editTextBtn);
         bar.appendChild(deleteBtn);
         bar.appendChild(duplicateBtn);
+        bar.appendChild(replaceBtn);
         bar.appendChild(srcLabel);
         bar.appendChild(hrefLabel);
+        bar.appendChild(altLabel);
         bar.appendChild(colorLabel);
         bar.appendChild(sizeLabel);
         bar.appendChild(marginLabel);
         bar.appendChild(paddingLabel);
         root.appendChild(hoverBox);
+        root.appendChild(marginBox);
+        root.appendChild(paddingOutline);
         root.appendChild(box);
         root.appendChild(tagChip);
         root.appendChild(dropLine);
         root.appendChild(dropBox);
         root.appendChild(modeChip);
         root.appendChild(bar);
+        root.appendChild(fileInput);
         (document.body || document.documentElement).appendChild(root);
+        dragBtn.addEventListener("pointerdown", onDragHandleDown);
+        dragBtn.addEventListener("dragstart", function (event) {
+            event.preventDefault();
+        });
+        editTextBtn.addEventListener("click", function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (selected) {
+                beginTextEditFor(selected, null, null);
+            }
+        });
+        replaceBtn.addEventListener("click", function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            const info = imageTargetOf(selected);
+            if (!info) {
+                return;
+            }
+            if (nativeDialog) {
+                callEditor("visualEdit.pickImage", info).then(function (result) {
+                    if (result && result.needsFileInput) {
+                        fileInput.click();
+                    } else if (result && result.ok) {
+                        reselect(info.tagId);
+                    }
+                }, function () {});
+                return;
+            }
+            fileInput.click();
+        });
+        fileInput.addEventListener("change", function () {
+            const file = fileInput.files && fileInput.files[0];
+            fileInput.value = "";
+            if (file) {
+                sendImageFile(file, imageTargetOf(selected));
+            }
+        });
         deleteBtn.addEventListener("click", function (event) {
             event.preventDefault();
             event.stopPropagation();
@@ -235,6 +314,9 @@
         });
         bindField(paddingInput, function () {
             commitStyle("padding", paddingInput.value);
+        });
+        bindField(altInput, function () {
+            commitAlt(altInput.value);
         });
         bar.addEventListener("pointerdown", function (event) {
             event.stopPropagation();
@@ -293,6 +375,11 @@
         labelSpan(sizeLabel).textContent = textOf("fontSize");
         labelSpan(marginLabel).textContent = textOf("margin");
         labelSpan(paddingLabel).textContent = textOf("padding");
+        labelSpan(altLabel).textContent = textOf("altText");
+        editTextBtn.textContent = textOf("editText");
+        dragBtn.textContent = textOf("drag");
+        dragBtn.title = textOf("dragTitle");
+        replaceBtn.textContent = textOf("replaceImage");
         modeChip.textContent = textOf("mode");
         if (editing && editing.field) {
             editing.field.title = textOf("textHint");
@@ -307,6 +394,8 @@
             buildUi();
             applyStrings();
             modeChip.hidden = false;
+            nativeDialog = !!(state && state.nativeDialog);
+            disarmHighlight();
             document.addEventListener("click", onClick, true);
             document.addEventListener("dblclick", onDoubleClick, true);
             document.addEventListener("pointerdown", onPointerDown, true);
@@ -314,6 +403,8 @@
             document.addEventListener("pointerup", onPointerUp, true);
             document.addEventListener("keydown", onKeyDown, true);
             document.addEventListener("dragstart", onDragStart, true);
+            document.addEventListener("dragover", onFileDragOver, true);
+            document.addEventListener("drop", onFileDrop, true);
             window.addEventListener("scroll", reposition, true);
             window.addEventListener("resize", reposition);
         } else if (!turnOn && enabled) {
@@ -330,10 +421,32 @@
             document.removeEventListener("pointerup", onPointerUp, true);
             document.removeEventListener("keydown", onKeyDown, true);
             document.removeEventListener("dragstart", onDragStart, true);
+            document.removeEventListener("dragover", onFileDragOver, true);
+            document.removeEventListener("drop", onFileDrop, true);
             window.removeEventListener("scroll", reposition, true);
+            disarmHighlight(false);
             window.removeEventListener("resize", reposition);
         } else if (turnOn) {
+            nativeDialog = !!(state && state.nativeDialog);
             applyStrings();
+            disarmHighlight();
+        }
+    }
+
+    /**
+     * The live-preview margin fill is a solid tan band. While Visual Edit is on,
+     * keep that fill hidden and stop the highlight host from taking clicks.
+     * @param {boolean=} hidden
+     */
+    function disarmHighlight(hidden) {
+        const hideFills = hidden !== false;
+        const ld = window._LD;
+        if (ld && ld.setBoxModelHighlightHidden) {
+            ld.setBoxModelHighlightHidden(hideFills);
+        }
+        const host = document.querySelector(".__brackets-ld-highlight");
+        if (host) {
+            host.style.setProperty("pointer-events", "none", "important");
         }
     }
 
@@ -392,7 +505,78 @@
         node.hidden = false;
     }
 
+    /**
+     * @param {DOMRect} rect
+     * @param {number} extra top, right, bottom, left added outside the border box
+     * @return {{left: number, top: number, width: number, height: number}}
+     */
+    function outsetRect(rect, top, right, bottom, left) {
+        return {
+            left: rect.left - left,
+            top: rect.top - top,
+            width: Math.max(rect.width + left + right, 0),
+            height: Math.max(rect.height + top + bottom, 0)
+        };
+    }
+
+    /**
+     * Margin and padding are drawn as 1px outlines. The inside stays empty so
+     * the element's own text is never covered.
+     * @param {HTMLElement} el
+     */
+    function placeBoxModel(el) {
+        if (!marginBox || !paddingOutline || editing) {
+            if (marginBox) {
+                marginBox.hidden = true;
+                paddingOutline.hidden = true;
+            }
+            return;
+        }
+        const rect = el.getBoundingClientRect();
+        const cs = window.getComputedStyle(el);
+        const mt = parseFloat(cs.marginTop) || 0;
+        const mr = parseFloat(cs.marginRight) || 0;
+        const mb = parseFloat(cs.marginBottom) || 0;
+        const ml = parseFloat(cs.marginLeft) || 0;
+        const bt = parseFloat(cs.borderTopWidth) || 0;
+        const br = parseFloat(cs.borderRightWidth) || 0;
+        const bb = parseFloat(cs.borderBottomWidth) || 0;
+        const bl = parseFloat(cs.borderLeftWidth) || 0;
+        placeRect(marginBox, outsetRect(rect, mt, mr, mb, ml));
+        placeRect(paddingOutline, outsetRect(rect, -bt, -br, -bb, -bl));
+    }
+
+    /**
+     * Put the toolbar above the element. Use the space below only when the
+     * toolbar would leave the window, and never let it cover the element.
+     * @param {DOMRect} rect
+     */
+    function placeToolbar(rect) {
+        bar.hidden = false;
+        const gap = 8;
+        const barRect = bar.getBoundingClientRect();
+        let top = rect.top - barRect.height - gap;
+        if (top < gap) {
+            top = rect.bottom + gap;
+        }
+        const overlaps = top < rect.bottom && (top + barRect.height) > rect.top;
+        if (overlaps) {
+            const above = rect.top - barRect.height - gap;
+            top = above >= gap ? above : rect.bottom + gap;
+        }
+        if (top + barRect.height > window.innerHeight - gap && rect.top - barRect.height - gap >= gap) {
+            top = rect.top - barRect.height - gap;
+        }
+        let left = Math.max(gap, rect.left);
+        if (left + barRect.width > window.innerWidth - gap) {
+            left = Math.max(gap, window.innerWidth - barRect.width - gap);
+        }
+        bar.style.left = left + "px";
+        bar.style.top = top + "px";
+    }
+
     function reposition() {
+        disarmHighlight();
         if (hoverEl && hoverEl !== selected && hoverEl.isConnected) {
             placeRect(hoverBox, hoverEl.getBoundingClientRect());
         } else if (hoverBox) {
@@ -403,12 +587,15 @@
                 box.hidden = true;
                 tagChip.hidden = true;
                 bar.hidden = true;
+                marginBox.hidden = true;
+                paddingOutline.hidden = true;
             }
             return;
         }
         const rect = selected.getBoundingClientRect();
         placeRect(box, rect);
         box.classList.toggle("locked", !selectedEditable);
+        placeBoxModel(selected);
         tagChip.textContent = badgeFor(selected, !selectedEditable);
         tagChip.classList.toggle("locked", !selectedEditable);
         tagChip.hidden = false;
@@ -419,18 +606,7 @@
             bar.hidden = true;
             return;
         }
-        bar.hidden = false;
-        const barRect = bar.getBoundingClientRect();
-        let top = rect.bottom + 8;
-        if (top + barRect.height > window.innerHeight - 8) {
-            top = Math.max(8, rect.top - barRect.height - 8);
-        }
-        let left = Math.max(8, rect.left);
-        if (left + barRect.width > window.innerWidth - 8) {
-            left = Math.max(8, window.innerWidth - barRect.width - 8);
-        }
-        bar.style.left = left + "px";
-        bar.style.top = top + "px";
+        placeToolbar(rect);
     }
 
     function classNameOf(el) {
@@ -460,6 +636,15 @@
         const structural = isLockedTag(selected);
         deleteBtn.hidden = structural;
         duplicateBtn.hidden = structural;
+        dragBtn.hidden = structural;
+        editTextBtn.hidden = !canEditText(selected);
+        imageInfo = imageTargetOf(selected);
+        replaceBtn.hidden = !imageInfo;
+        altLabel.hidden = !(imageInfo && imageInfo.altTagId);
+        if (imageInfo && imageInfo.altTagId) {
+            altInput.value = imageInfo.alt || "";
+        }
+        publishImageTarget();
         const showSrc = selected.tagName === "IMG";
         const showHref = selected.tagName === "A";
         srcLabel.hidden = !showSrc;
@@ -505,7 +690,11 @@
             tagChip.hidden = true;
             bar.hidden = true;
             hoverBox.hidden = true;
+            marginBox.hidden = true;
+            paddingOutline.hidden = true;
         }
+        imageInfo = null;
+        publishImageTarget();
     }
 
     function onClick(event) {
@@ -518,6 +707,10 @@
         if (!enabled || isOurUi(event.target)) {
             return;
         }
+        if (editing && editing.field &&
+                (event.target === editing.field || editing.field.contains(event.target))) {
+            return;
+        }
         event.preventDefault();
         event.stopPropagation();
         const el = elementFromNode(event.target);
@@ -526,6 +719,9 @@
             return;
         }
         showSelection(el, true);
+        if (event.detail >= 2 && canEditText(el) && tagIdOf(el)) {
+            beginTextEditFor(el, event.clientX, event.clientY);
+        }
     }
 
     function onDoubleClick(event) {
@@ -533,19 +729,82 @@
             return;
         }
         const el = elementFromNode(event.target);
-        if (!el || !tagIdOf(el) || RAW_TAGS[el.tagName] || VOID_TAGS[el.tagName]) {
+        if (!el || !canEditText(el) || !tagIdOf(el)) {
             return;
         }
         event.preventDefault();
         event.stopPropagation();
-        const hit = textNodeAt(event.clientX, event.clientY);
-        if (hit && hit.parentElement === el) {
-            beginTextEdit(el, hit);
+        beginTextEditFor(el, event.clientX, event.clientY);
+    }
+
+    /**
+     * @param {HTMLElement} el
+     * @return {boolean}
+     */
+    function canEditText(el) {
+        if (!el || !el.tagName) {
+            return false;
+        }
+        if (VOID_TAGS[el.tagName] || RAW_TAGS[el.tagName]) {
+            return false;
+        }
+        return el.tagName !== "IMG" && el.tagName !== "SOURCE" && el.tagName !== "PICTURE";
+    }
+
+    /**
+     * The text node to edit. A heading whose only child is text is edited even
+     * when the desktop webview cannot resolve a caret from the click point.
+     * @param {HTMLElement} el
+     * @param {?number} x
+     * @param {?number} y
+     * @return {?{parent: HTMLElement, textNode: Text}}
+     */
+    function textTarget(el, x, y) {
+        const hit = typeof x === "number" ? textNodeAt(x, y) : null;
+        if (hit && el.contains(hit)) {
+            const parent = hit.parentElement;
+            if (parent && (parent === el || el.contains(parent))) {
+                return { parent: parent, textNode: hit };
+            }
+        }
+        if (el.childElementCount === 0) {
+            let node = el.firstChild;
+            while (node && node.nodeType !== 3) {
+                node = node.nextSibling;
+            }
+            if (!node) {
+                node = document.createTextNode("");
+                el.appendChild(node);
+            }
+            return { parent: el, textNode: node };
+        }
+        const kids = el.childNodes;
+        for (let i = 0; i < kids.length; i++) {
+            if (kids[i].nodeType === 3 && kids[i].nodeValue.trim()) {
+                return { parent: el, textNode: kids[i] };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param {HTMLElement} el
+     * @param {?number} x
+     * @param {?number} y
+     */
+    function beginTextEditFor(el, x, y) {
+        if (!el || !tagIdOf(el) || !canEditText(el)) {
             return;
         }
-        if (el.childElementCount === 0 && el.firstChild && el.firstChild.nodeType === 3) {
-            beginTextEdit(el, el.firstChild);
+        if (editing) {
+            return;
         }
+        const target = textTarget(el, x, y);
+        if (!target) {
+            return;
+        }
+        showSelection(el, true);
+        beginTextEdit(target.parent, target.textNode, x, y);
     }
 
     function textNodeAt(x, y) {
@@ -576,18 +835,77 @@
         return 0;
     }
 
-    function beginTextEdit(parent, textNode) {
+    /**
+     * @param {HTMLElement} field
+     */
+    function makeEditable(field) {
+        field.setAttribute("contenteditable", "true");
+        try {
+            field.contentEditable = "plaintext-only";
+        } catch (err) {
+            field.setAttribute("contenteditable", "true");
+        }
+        if (field.contentEditable !== "plaintext-only") {
+            field.setAttribute("contenteditable", "true");
+        }
+        field.classList.add("ph-visual-edit-editing");
+        field.setAttribute("spellcheck", "false");
+        field.draggable = false;
+    }
+
+    /**
+     * @param {HTMLElement} field
+     * @param {?number} x
+     * @param {?number} y
+     */
+    function focusCaret(field, x, y) {
+        window.focus();
+        field.focus();
+        const sel = window.getSelection();
+        if (!sel) {
+            return;
+        }
+        let range = null;
+        if (typeof x === "number" && document.caretRangeFromPoint) {
+            range = document.caretRangeFromPoint(x, y);
+        }
+        if (!range || (range.startContainer !== field && !field.contains(range.startContainer))) {
+            range = document.createRange();
+            range.selectNodeContents(field);
+            range.collapse(false);
+        }
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }
+
+    function refocusField() {
+        if (!editing || !editing.field) {
+            return;
+        }
+        window.focus();
+        editing.field.focus();
+    }
+
+    function holdPreviewFocus() {
+        refocusField();
+        callEditor("visualEdit.focusPreview", {}).then(function () {
+            refocusField();
+        }, function () {});
+        window.setTimeout(refocusField, 30);
+    }
+
+    function beginTextEdit(parent, textNode, x, y) {
         const oldText = textNode.nodeValue;
         const occurrence = occurrenceOf(parent, textNode);
         const tagId = tagIdOf(parent);
         let field = parent;
         let wrapped = null;
         if (parent.childNodes.length === 1 && parent.firstChild === textNode) {
-            parent.setAttribute("contenteditable", "true");
+            makeEditable(parent);
         } else {
             wrapped = document.createElement("span");
-            wrapped.className = "ph-visual-edit-text";
-            wrapped.setAttribute("contenteditable", "true");
+            wrapped.className = "ph-visual-edit-editing";
+            makeEditable(wrapped);
             wrapped.textContent = oldText;
             parent.replaceChild(wrapped, textNode);
             field = wrapped;
@@ -601,12 +919,8 @@
             occurrence: occurrence,
             tagId: tagId
         };
-        field.focus();
-        const sel = window.getSelection();
-        const range = document.createRange();
-        range.selectNodeContents(field);
-        sel.removeAllRanges();
-        sel.addRange(range);
+        focusCaret(field, x, y);
+        holdPreviewFocus();
         reposition();
     }
 
@@ -618,6 +932,7 @@
         const newText = session.field.textContent;
         editing = null;
         cleanupField(session, newText === session.oldText);
+        callEditor("visualEdit.focusPreview", { release: true });
         if (newText === session.oldText) {
             reposition();
             return;
@@ -650,6 +965,7 @@
         }
         session.parent.removeAttribute("contenteditable");
         session.parent.removeAttribute("title");
+        session.parent.classList.remove("ph-visual-edit-editing");
     }
 
     function cancelTextEdit(restore) {
@@ -659,6 +975,7 @@
         const session = editing;
         editing = null;
         cleanupField(session, restore !== false);
+        callEditor("visualEdit.focusPreview", { release: true });
         reposition();
     }
 
@@ -673,11 +990,14 @@
                 commitTextEdit();
             } else if (event.key === "Enter" && event.shiftKey) {
                 event.preventDefault();
+                event.stopPropagation();
                 insertNewline();
             } else if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
                 cancelTextEdit(true);
+            } else {
+                event.stopPropagation();
             }
             return;
         }
@@ -712,6 +1032,43 @@
         sel.addRange(range);
     }
 
+    /**
+     * Keep receiving move and up events after the pointer leaves the element.
+     * The desktop webview otherwise drops the gesture when the preview iframe
+     * is not the focused document.
+     * @param {PointerEvent|MouseEvent} event
+     */
+    function capturePointer(event) {
+        const target = document.documentElement;
+        if (event.pointerId == null || !target.setPointerCapture) {
+            return;
+        }
+        try {
+            target.setPointerCapture(event.pointerId);
+        } catch (err) {
+            // The pointer may already have been released.
+        }
+    }
+
+    function onDragHandleDown(event) {
+        if (!enabled || event.button !== 0 || !selected || !selectedEditable || isLockedTag(selected) || editing) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        drag = {
+            el: selected,
+            startX: event.clientX,
+            startY: event.clientY,
+            active: false,
+            fromHandle: true,
+            pointerId: event.pointerId
+        };
+        capturePointer(event);
+        window.addEventListener("mousemove", onMouseMove, true);
+        window.addEventListener("mouseup", onMouseUp, true);
+    }
+
     function onPointerDown(event) {
         if (!enabled || event.button !== 0 || isOurUi(event.target) || editing) {
             return;
@@ -725,8 +1082,33 @@
             startX: event.clientX,
             startY: event.clientY,
             active: false,
+            fromHandle: false,
             pointerId: event.pointerId
         };
+        capturePointer(event);
+        window.addEventListener("mousemove", onMouseMove, true);
+        window.addEventListener("mouseup", onMouseUp, true);
+    }
+
+    function onMouseMove(event) {
+        if (!drag || drag.sawPointer) {
+            return;
+        }
+        onPointerMove(event);
+    }
+
+    function onMouseUp(event) {
+        if (!drag || drag.sawPointer) {
+            detachMouseDrag();
+            return;
+        }
+        onPointerUp(event);
+        detachMouseDrag();
+    }
+
+    function detachMouseDrag() {
+        window.removeEventListener("mousemove", onMouseMove, true);
+        window.removeEventListener("mouseup", onMouseUp, true);
     }
 
     function onPointerMove(event) {
@@ -739,6 +1121,9 @@
             reposition();
             return;
         }
+        if (event.pointerType) {
+            drag.sawPointer = true;
+        }
         const dx = event.clientX - drag.startX;
         const dy = event.clientY - drag.startY;
         if (!drag.active && (dx * dx) + (dy * dy) < 16) {
@@ -747,6 +1132,8 @@
         drag.active = true;
         event.preventDefault();
         bar.style.pointerEvents = "none";
+        // Force layout so elementFromPoint sees through the toolbar.
+        void bar.offsetWidth;
         const info = dropInfo(event.clientX, event.clientY, drag.el);
         drag.drop = info;
         showDrop(info);
@@ -760,6 +1147,7 @@
         const info = drag.drop;
         const el = drag.el;
         drag = null;
+        detachMouseDrag();
         if (active) {
             suppressClick = true;
         }
@@ -974,6 +1362,214 @@
         }, function () {});
     }
 
+    /**
+     * @param {string} value
+     */
+    function commitAlt(value) {
+        const info = imageInfo || imageTargetOf(selected);
+        if (!info || !info.altTagId || (info.alt || "") === value) {
+            return;
+        }
+        callEditor("visualEdit.setAttr", {
+            tagId: info.altTagId,
+            name: "alt",
+            value: value
+        }).then(function (result) {
+            if (result && result.ok) {
+                reselect(info.tagId);
+            }
+        }, function () {});
+    }
+
+    /**
+     * @param {string} srcset
+     * @return {string}
+     */
+    function firstSrcsetUrl(srcset) {
+        if (!srcset) {
+            return "";
+        }
+        const part = String(srcset).split(",")[0].trim().split(/\s+/)[0];
+        return part || "";
+    }
+
+    /**
+     * @param {string} value
+     * @return {string}
+     */
+    function extractCssUrl(value) {
+        const match = /url\(\s*(['"]?)(.*?)\1\s*\)/i.exec(value || "");
+        return match ? match[2] : "";
+    }
+
+    /**
+     * @param {HTMLElement} el
+     * @return {string}
+     */
+    function declaredBackground(el) {
+        const inline = extractCssUrl(el.style && el.style.backgroundImage);
+        if (inline) {
+            return inline;
+        }
+        const attr = el.getAttribute("style") || "";
+        const fromAttr = extractCssUrl(attr);
+        if (fromAttr) {
+            return fromAttr;
+        }
+        const computed = extractCssUrl(window.getComputedStyle(el).backgroundImage);
+        if (!computed) {
+            return "";
+        }
+        try {
+            const parsed = new URL(computed, window.location.href);
+            if (parsed.origin === window.location.origin) {
+                return parsed.pathname;
+            }
+        } catch (err) {
+            return computed;
+        }
+        return computed;
+    }
+
+    /**
+     * @param {HTMLElement} el
+     * @return {?{tagId: string, altTagId: string, kind: string, currentUrl: string, alt: string, id: string}}
+     */
+    function imageTargetOf(el) {
+        if (!el || !tagIdOf(el)) {
+            return null;
+        }
+        if (el.tagName === "IMG") {
+            const picture = el.parentElement && el.parentElement.tagName === "PICTURE" ? el.parentElement : null;
+            const pictureId = picture ? tagIdOf(picture) : "";
+            return {
+                tagId: pictureId || tagIdOf(el),
+                altTagId: tagIdOf(el),
+                kind: pictureId ? "picture" : "img",
+                currentUrl: el.getAttribute("src") || "",
+                alt: el.getAttribute("alt") || "",
+                id: (picture || el).id || ""
+            };
+        }
+        if (el.tagName === "PICTURE" ||
+                (el.tagName === "SOURCE" && el.parentElement && el.parentElement.tagName === "PICTURE")) {
+            const picture = el.tagName === "PICTURE" ? el : el.parentElement;
+            if (!tagIdOf(picture)) {
+                return null;
+            }
+            const img = picture.querySelector("img");
+            const source = picture.querySelector("source");
+            return {
+                tagId: tagIdOf(picture),
+                altTagId: img ? tagIdOf(img) : "",
+                kind: "picture",
+                currentUrl: (img && img.getAttribute("src")) ||
+                    firstSrcsetUrl(source && source.getAttribute("srcset")) || "",
+                alt: img ? (img.getAttribute("alt") || "") : "",
+                id: picture.id || ""
+            };
+        }
+        const background = declaredBackground(el);
+        if (!background) {
+            return null;
+        }
+        return {
+            tagId: tagIdOf(el),
+            altTagId: "",
+            kind: "background",
+            currentUrl: background,
+            alt: "",
+            id: el.id || ""
+        };
+    }
+
+    function publishImageTarget() {
+        const info = selected && selectedEditable ? imageTargetOf(selected) : null;
+        imageInfo = info;
+        callEditor("visualEdit.imageTarget", info || { clear: true });
+    }
+
+    /**
+     * @param {File} file
+     * @param {?object} info
+     */
+    function sendImageFile(file, info) {
+        if (!file || !info || !info.tagId) {
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = function () {
+            const result = String(reader.result || "");
+            const comma = result.indexOf(",");
+            callEditor("visualEdit.imageBytes", {
+                tagId: info.tagId,
+                altTagId: info.altTagId,
+                kind: info.kind,
+                currentUrl: info.currentUrl,
+                id: info.id || "",
+                name: file.name,
+                base64: comma >= 0 ? result.slice(comma + 1) : result
+            }).then(function (response) {
+                if (response && response.ok) {
+                    reselect(info.tagId);
+                }
+            }, function () {});
+        };
+        reader.readAsDataURL(file);
+    }
+
+    /**
+     * @param {File} file
+     * @return {boolean}
+     */
+    function isImageFile(file) {
+        if (!file) {
+            return false;
+        }
+        if (file.type && file.type.indexOf("image/") === 0) {
+            return true;
+        }
+        return /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(file.name || "");
+    }
+
+    function onFileDragOver(event) {
+        if (!enabled || !event.dataTransfer) {
+            return;
+        }
+        const types = event.dataTransfer.types;
+        const hasFile = types && (typeof types.includes === "function"
+            ? types.includes("Files")
+            : Array.prototype.indexOf.call(types, "Files") !== -1);
+        if (!hasFile) {
+            return;
+        }
+        event.preventDefault();
+    }
+
+    function onFileDrop(event) {
+        if (!enabled || !event.dataTransfer || !event.dataTransfer.files || !event.dataTransfer.files.length) {
+            return;
+        }
+        const file = event.dataTransfer.files[0];
+        if (!isImageFile(file)) {
+            return;
+        }
+        let info = selected ? imageTargetOf(selected) : null;
+        if (!info) {
+            const el = elementFromNode(event.target);
+            info = el ? imageTargetOf(el) : null;
+            if (info && el) {
+                showSelection(el, true);
+            }
+        }
+        if (!info) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        sendImageFile(file, info);
+    }
+
     function callEditor(name, payload) {
         if (!PhoenixComm || !PhoenixComm.execPhoenixFn) {
             return Promise.reject(new Error("visual edit channel missing"));
@@ -984,6 +1580,11 @@
     if (PhoenixComm && PhoenixComm.registerLpFn) {
         PhoenixComm.registerLpFn("visualEdit.setEnabled", function (state) {
             applyState(state || {});
+        });
+        PhoenixComm.registerLpFn("visualEdit.imageReplaced", function (result) {
+            if (result && result.tagId) {
+                reselect(result.tagId);
+            }
         });
         PhoenixComm.execPhoenixFn("visualEdit.getState", {}).then(function (state) {
             applyState(state || {});

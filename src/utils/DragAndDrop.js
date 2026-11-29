@@ -201,13 +201,23 @@ define(function (require, exports, module) {
         openDroppedFiles(droppedPaths);
     }
 
+    let _dropConsumer = null;
+
+    /**
+     * Lets Visual Edit claim an image dropped on the desktop window when an
+     * image is selected. Returning true consumes the drop.
+     * @param {function(Array.<string>): boolean} consumer
+     */
+    function setDropConsumer(consumer) {
+        _dropConsumer = consumer;
+    }
+
     if(window.__TAURI__){
         window.__TAURI__.event.listen('file-drop-event-phoenix', ({payload})=> {
             if(!payload || !payload.pathList || !payload.pathList.length || !payload.windowLabelOfListener
                 || payload.windowLabelOfListener !== window.__TAURI__.window.appWindow.label){
                 return;
             }
-            Metrics.countEvent(Metrics.EVENT_TYPE.PLATFORM, "dragAndDrop", "any");
             const droppedVirtualPaths = [];
             for(const droppedPath of payload.pathList) {
                 try{
@@ -216,6 +226,10 @@ define(function (require, exports, module) {
                     console.error("Error resolving dropped path: ", droppedPath);
                 }
             }
+            if (_dropConsumer && _dropConsumer(droppedVirtualPaths)) {
+                return;
+            }
+            Metrics.countEvent(Metrics.EVENT_TYPE.PLATFORM, "dragAndDrop", "any");
             _focusAndOpenDroppedFiles(droppedVirtualPaths);
         });
     }
@@ -410,6 +424,7 @@ define(function (require, exports, module) {
     exports.attachHandlers      = attachHandlers;
     exports.isValidDrop         = isValidDrop;
     exports.openDroppedFiles    = openDroppedFiles;
+    exports.setDropConsumer     = setDropConsumer;
 
     // private exports
     exports._PREF_DRAG_AND_DROP = _PREF_DRAG_AND_DROP;

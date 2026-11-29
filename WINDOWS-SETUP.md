@@ -37,11 +37,12 @@ You do not need Node.js for this path.
 
 1. Click **File**, then **Live Preview**. A preview of the page opens on the right. You can also click the lightning-bolt icon on the right-hand edge of the window.
 2. On the preview toolbar, click the **mouse-pointer** button. Its tip says it is Visual Edit. The button turns blue when Visual Edit is on. Click it again to go back to a normal preview.
-3. Click something on the page. A box outlines it, a small tag name appears, and the cursor in the code jumps to that element.
-4. Double-click a piece of text. Type the new words. Press **Enter** to save them into the HTML file. Press **Esc** to cancel.
-5. Drag an element to a new place. A line shows where it will land. Let go to move it.
-6. With an element selected, press **Delete** to remove it. The small buttons on the edit bar duplicate it, change a picture address, change a link, or set a color, text size, margin, or padding.
-7. To undo, click the code and press **Ctrl+Z**.
+3. Click something on the page. A thin outline appears around it, and the cursor in the code jumps to that element. The toolbar sits above the element (or just below it when there is no room above). It does not cover the words you selected.
+4. Click **Edit text** on that toolbar, or double-click the words. A caret appears in the text. Type, then press **Enter** to save into the HTML file. Press **Esc** to cancel. The toolbar hides while you are typing.
+5. Click **Drag** on the toolbar and move the pointer. A blue line shows where the element will land. Let go to save the new order. You can also drag the element itself.
+6. With a picture selected, click **Replace image** and choose a file. It is copied into the site (next to the current picture, or into an `images` or `assets` folder) and the page points at that copy. You can also drop an image file onto the selected picture. **Alt text** on the same toolbar changes the description.
+7. **Delete** removes the selection. **Duplicate** copies it. Color, font size, margin, and padding are on the same toolbar.
+8. To undo, click the code and press **Ctrl+Z**.
 
 ## 4. Use the page assistant
 

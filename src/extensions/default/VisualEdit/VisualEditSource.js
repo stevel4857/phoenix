@@ -870,6 +870,210 @@ define(function (require, exports, module) {
         return trimmed;
     }
 
+    /**
+     * Join path segments with forward slashes and resolve `.` and `..`.
+     * A Windows drive letter is kept as the first segment.
+     * @param {string} dir
+     * @param {string} rel
+     * @return {string}
+     */
+    function joinPosix(dir, rel) {
+        const base = String(dir || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        const combined = (base ? base + "/" : "") + String(rel || "").replace(/\\/g, "/");
+        const absolute = combined.charAt(0) === "/";
+        const parts = combined.split("/");
+        const out = [];
+        for (let i = 0; i < parts.length; i++) {
+            const part = parts[i];
+            if (!part || part === ".") {
+                continue;
+            }
+            if (part === "..") {
+                if (out.length && out[out.length - 1] !== ".." && !/^[A-Za-z]:$/.test(out[out.length - 1])) {
+                    out.pop();
+                }
+                continue;
+            }
+            out.push(part);
+        }
+        const joined = out.join("/");
+        return absolute ? "/" + joined : joined;
+    }
+
+    /**
+     * @param {string} filePath
+     * @return {string}
+     */
+    function posixDirname(filePath) {
+        const normalized = String(filePath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        const cut = normalized.lastIndexOf("/");
+        if (cut < 0) {
+            return "";
+        }
+        if (cut === 0) {
+            return "/";
+        }
+        return normalized.slice(0, cut);
+    }
+
+    /**
+     * @param {string} filePath
+     * @return {string}
+     */
+    function posixBasename(filePath) {
+        const normalized = String(filePath || "").replace(/\\/g, "/");
+        const cut = normalized.lastIndexOf("/");
+        return cut < 0 ? normalized : normalized.slice(cut + 1);
+    }
+
+    /**
+     * Relative URL from an HTML file to another project file.
+     * @param {string} fromFile
+     * @param {string} toFile
+     * @return {string}
+     */
+    function relativeUrl(fromFile, toFile) {
+        const fromParts = posixDirname(fromFile).split("/").filter(function (part) {
+            return part !== "";
+        });
+        const toParts = String(toFile || "").replace(/\\/g, "/").split("/").filter(function (part) {
+            return part !== "";
+        });
+        let shared = 0;
+        while (shared < fromParts.length && shared < toParts.length &&
+                fromParts[shared].toLowerCase() === toParts[shared].toLowerCase()) {
+            shared++;
+        }
+        const rel = [];
+        for (let i = shared; i < fromParts.length; i++) {
+            rel.push("..");
+        }
+        for (let j = shared; j < toParts.length; j++) {
+            rel.push(toParts[j]);
+        }
+        return rel.join("/") || posixBasename(toFile);
+    }
+
+    /**
+     * @param {string} fileName
+     * @return {{stem: string, ext: string}}
+     */
+    function splitFileName(fileName) {
+        const base = posixBasename(fileName);
+        const dot = base.lastIndexOf(".");
+        if (dot <= 0) {
+            return { stem: base, ext: "" };
+        }
+        return { stem: base.slice(0, dot), ext: base.slice(dot) };
+    }
+
+    /**
+     * A file name that is not already in `existingNames`. Repeats gain `-2`, `-3`, …
+     * @param {Array.<string>} existingNames
+     * @param {string} fileName
+     * @return {string}
+     */
+    function uniqueFileName(existingNames, fileName) {
+        const wanted = posixBasename(fileName) || "image";
+        const names = {};
+        (existingNames || []).forEach(function (name) {
+            names[String(name).toLowerCase()] = true;
+        });
+        if (!names[wanted.toLowerCase()]) {
+            return wanted;
+        }
+        const parts = splitFileName(wanted);
+        let n = 2;
+        let candidate = parts.stem + "-" + n + parts.ext;
+        while (names[candidate.toLowerCase()]) {
+            n++;
+            candidate = parts.stem + "-" + n + parts.ext;
+        }
+        return candidate;
+    }
+
+    /**
+     * @param {string} name
+     * @return {boolean}
+     */
+    function isImageFileName(name) {
+        return /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(posixBasename(name).split(/[?#]/)[0]);
+    }
+
+    /**
+     * Folders that can receive a replacement image, most specific first.
+     * A local src stays in that image's folder. A remote or empty src uses
+     * `images`, then `assets`, next to the HTML file.
+     * @param {string} projectRoot
+     * @param {string} htmlFile
+     * @param {string} currentUrl
+     * @return {Array.<string>}
+     */
+    function imageDirCandidates(projectRoot, htmlFile, currentUrl) {
+        const htmlDir = posixDirname(htmlFile);
+        const raw = String(currentUrl || "").trim().split(/[?#]/)[0];
+        const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/|data:)/i.test(raw);
+        if (raw && !remote) {
+            const root = String(projectRoot || "").replace(/\\/g, "/").replace(/\/+$/, "");
+            const full = raw.charAt(0) === "/"
+                ? joinPosix(root, raw.replace(/^\/+/, ""))
+                : joinPosix(htmlDir, raw);
+            return [posixDirname(full)];
+        }
+        return [joinPosix(htmlDir, "images"), joinPosix(htmlDir, "assets")];
+    }
+
+    /**
+     * Point `src` / `srcset` on an img, source, or picture at `newUrl`.
+     * Alt text and surrounding markup stay as they are.
+     * @param {string} elementSource
+     * @param {string} newUrl
+     * @return {?string}
+     */
+    function rewriteImageMarkup(elementSource, newUrl) {
+        const scanned = scanElement(elementSource);
+        if (!scanned || !newUrl) {
+            return null;
+        }
+        if (scanned.tag === "img" || scanned.tag === "source") {
+            let next = elementSource;
+            if (scanned.tag === "img") {
+                next = setAttribute(next, "src", newUrl);
+            }
+            const openTag = elementSource.slice(0, scanned.openEnd);
+            if (scanned.tag === "source" || findAttribute(openTag, "srcset")) {
+                next = setAttribute(next, "srcset", newUrl);
+            }
+            return next;
+        }
+        if (scanned.tag !== "picture") {
+            return elementSource;
+        }
+        let next = elementSource;
+        const kids = scanned.children.filter(function (child) {
+            return child.type === "element" && (child.tag === "img" || child.tag === "source");
+        });
+        for (let i = kids.length - 1; i >= 0; i--) {
+            const child = kids[i];
+            const updated = rewriteImageMarkup(next.slice(child.start, child.end), newUrl);
+            if (updated == null) {
+                return null;
+            }
+            next = next.slice(0, child.start) + updated + next.slice(child.end);
+        }
+        return next;
+    }
+
+    /**
+     * CSS `background-image` value for a URL.
+     * @param {string} url
+     * @return {string}
+     */
+    function cssBackgroundValue(url) {
+        const safe = String(url || "").replace(/["\\\n\r;{}]/g, "");
+        return "url(\"" + safe + "\")";
+    }
+
     exports.escapeText = escapeText;
     exports.decodeText = decodeText;
     exports.scanElement = scanElement;
@@ -886,4 +1090,11 @@ define(function (require, exports, module) {
     exports.normalizeCssValue = normalizeCssValue;
     exports.findExactRuleSpans = findExactRuleSpans;
     exports.findStyleBlockRules = findStyleBlockRules;
+    exports.joinPosix = joinPosix;
+    exports.relativeUrl = relativeUrl;
+    exports.uniqueFileName = uniqueFileName;
+    exports.isImageFileName = isImageFileName;
+    exports.imageDirCandidates = imageDirCandidates;
+    exports.rewriteImageMarkup = rewriteImageMarkup;
+    exports.cssBackgroundValue = cssBackgroundValue;
 });
