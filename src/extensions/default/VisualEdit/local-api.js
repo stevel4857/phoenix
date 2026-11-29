@@ -150,36 +150,41 @@ function sendJson(res, status, body) {
     res.end(payload);
 }
 
+const FORWARDED_HEADERS = {
+    "content-type": true,
+    "authorization": true,
+    "x-api-key": true,
+    "anthropic-version": true
+};
+
 /**
- * Forward one chat completion. The key is sent upstream and not written anywhere.
- * @param {string} target
- * @param {string} apiKey
- * @param {string} model
- * @param {Array} messages
+ * Forward one request. Headers may carry a key; they are not logged or stored.
+ * @param {{url: string, method: string, headers: Object.<string, string>, body: ?Object}} spec
  * @return {Promise<{ok: boolean, status: number, body: string}>}
  */
-function forwardCompletion(target, apiKey, model, messages) {
-    const parsed = new URL(target);
-    const payload = JSON.stringify({
-        model: model,
-        messages: messages,
-        temperature: 0.2
+function forwardRequest(spec) {
+    const parsed = new URL(spec.url);
+    const method = spec.method === "GET" ? "GET" : "POST";
+    const payload = method === "GET" ? null : JSON.stringify(spec.body || {});
+    const headers = {};
+    const incoming = spec.headers || {};
+    Object.keys(incoming).forEach(function (name) {
+        if (FORWARDED_HEADERS[name.toLowerCase()] && typeof incoming[name] === "string") {
+            headers[name] = incoming[name];
+        }
     });
-    const transport = parsed.protocol === "https:" ? https : http;
-    const headers = {
-        "Content-Type": "application/json",
-        "Content-Length": Buffer.byteLength(payload)
-    };
-    if (apiKey) {
-        headers.Authorization = "Bearer " + apiKey;
+    if (payload) {
+        headers["Content-Type"] = headers["Content-Type"] || "application/json";
+        headers["Content-Length"] = Buffer.byteLength(payload);
     }
+    const transport = parsed.protocol === "https:" ? https : http;
     return new Promise(function (resolve, reject) {
         const request = transport.request({
             protocol: parsed.protocol,
             hostname: parsed.hostname,
             port: parsed.port,
             path: parsed.pathname + parsed.search,
-            method: "POST",
+            method: method,
             headers: headers,
             timeout: 60000
         }, function (response) {
@@ -199,7 +204,11 @@ function forwardCompletion(target, apiKey, model, messages) {
             request.destroy(new Error("timeout"));
         });
         request.on("error", reject);
-        request.end(payload);
+        if (payload) {
+            request.end(payload);
+        } else {
+            request.end();
+        }
     });
 }
 
@@ -217,7 +226,7 @@ function handle(req, res, hub) {
     if (req.method === "GET" && route === "/visual-edit-api") {
         sendJson(res, 200, {
             name: "visual-edit",
-            routes: ["context", "wait", "apply", "finish", "complete"]
+            routes: ["context", "wait", "apply", "finish", "complete", "forward"]
         });
         return;
     }
@@ -266,13 +275,33 @@ function handle(req, res, hub) {
                 sendJson(res, 400, { error: "complete" });
                 return;
             }
-            forwardCompletion(target, String(body.apiKey || ""), String(body.model || ""), body.messages)
-                .then(function (result) {
-                    sendJson(res, 200, result);
-                })
-                .catch(function () {
-                    sendJson(res, 502, { ok: false, error: "upstream" });
-                });
+            const headers = { "content-type": "application/json" };
+            if (body.apiKey) {
+                headers.authorization = "Bearer " + String(body.apiKey);
+            }
+            forwardRequest({
+                url: target,
+                method: "POST",
+                headers: headers,
+                body: { model: body.model, messages: body.messages, temperature: 0.2 }
+            }).then(function (result) {
+                sendJson(res, 200, result);
+            }).catch(function () {
+                sendJson(res, 502, { ok: false, error: "upstream" });
+            });
+            return;
+        }
+        if (route === "/visual-edit-api/forward") {
+            const target = String(body.url || "");
+            if (!/^https?:\/\//i.test(target)) {
+                sendJson(res, 400, { error: "forward" });
+                return;
+            }
+            forwardRequest(body).then(function (result) {
+                sendJson(res, 200, result);
+            }).catch(function () {
+                sendJson(res, 502, { ok: false, error: "upstream" });
+            });
             return;
         }
         sendJson(res, 404, { error: "not-found" });

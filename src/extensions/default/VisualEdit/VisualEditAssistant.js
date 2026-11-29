@@ -235,6 +235,13 @@ define(function (require, exports, module) {
         } catch (err) {
             return { error: "bad-response" };
         }
+        if (data && Array.isArray(data.content)) {
+            return {
+                text: data.content.map(function (part) {
+                    return part && part.text ? part.text : "";
+                }).join("")
+            };
+        }
         const choice = data && data.choices && data.choices[0];
         const content = choice && choice.message && choice.message.content;
         if (typeof content === "string") {

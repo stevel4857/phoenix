@@ -16,6 +16,7 @@ define(function (require, exports, module) {
 
 
     const Assistant = require("extensions/default/VisualEdit/VisualEditAssistant");
+    const Providers = require("extensions/default/VisualEdit/VisualEditProviders");
 
     describe("unit:Visual Edit Assistant", function () {
         const files = {
@@ -95,11 +96,83 @@ define(function (require, exports, module) {
             expect(applied.files["index.html"].indexOf("<h1>Quiet sites</h1>")).toBeGreaterThan(-1);
         });
 
+        it("reads Claude's message content as well as a chat completion", function () {
+            const text = Assistant.completionText(JSON.stringify({
+                content: [{ type: "text", text: "{\"summary\":\"ok\",\"edits\":[]}" }]
+            }));
+            expect(text.text.indexOf("\"edits\"")).toBeGreaterThan(-1);
+        });
+
         it("reads the text out of a chat completion body", function () {
             const text = Assistant.completionText(JSON.stringify({
                 choices: [{ message: { content: "{\"summary\":\"ok\",\"edits\":[]}" } }]
             }));
             expect(text.text.indexOf("\"edits\"")).toBeGreaterThan(-1);
+        });
+    });
+
+    describe("unit:Visual Edit Assistant setup", function () {
+        it("asks OpenAI only for a key and a model", function () {
+            const openai = Providers.getProvider("openai");
+            expect(openai.needsKey).toBe(true);
+            expect(openai.needsEndpoint).toBe(false);
+            const resolved = Providers.resolveChoice({
+                provider: "openai",
+                model: "gpt-4o-mini"
+            });
+            expect(resolved.endpoint).toBe("https://api.openai.com/v1");
+            expect(resolved.kind).toBe("openai");
+        });
+
+        it("uses Claude's own message API", function () {
+            const chat = Providers.buildChat({
+                endpoint: "https://api.anthropic.com/v1",
+                model: "claude-sonnet-4-5",
+                kind: "anthropic"
+            }, "sk-secret", [
+                { role: "system", content: "Be brief" },
+                { role: "user", content: "Hello" }
+            ]);
+            expect(chat.url).toBe("https://api.anthropic.com/v1/messages");
+            expect(chat.headers["x-api-key"]).toBe("sk-secret");
+            expect(chat.body.system).toBe("Be brief");
+            expect(chat.body.messages.length).toBe(1);
+        });
+
+        it("points Ollama and LM Studio at their local OpenAI-compatible ports", function () {
+            expect(Providers.getProvider("ollama").endpoint).toBe("http://localhost:11434/v1");
+            expect(Providers.getProvider("lmstudio").endpoint).toBe("http://localhost:1234/v1");
+            expect(Providers.getProvider("ollama").needsKey).toBe(false);
+            expect(Providers.connectionTarget({
+                provider: "ollama",
+                endpoint: "http://localhost:11434/v1"
+            }).error).toBeUndefined();
+        });
+
+        it("requires an endpoint for a custom provider and rejects a missing model on save", function () {
+            expect(Providers.resolveChoice({
+                provider: "custom",
+                endpoint: "http://localhost:8080/v1",
+                model: ""
+            }).error).toBe("need-model");
+            expect(Providers.resolveChoice({
+                provider: "custom",
+                endpoint: "not a url",
+                model: "local"
+            }).error).toBe("need-endpoint");
+        });
+
+        it("lets none skip every credential", function () {
+            const resolved = Providers.resolveChoice({ provider: "none" });
+            expect(resolved.provider).toBe("none");
+            expect(resolved.needsKey).toBe(false);
+            expect(Providers.listProviders().length).toBe(8);
+        });
+
+        it("reads model ids from an OpenAI models response", function () {
+            expect(Providers.modelIds(JSON.stringify({
+                data: [{ id: "gpt-4o-mini" }, { id: "gpt-4o" }]
+            }))).toEqual(["gpt-4o-mini", "gpt-4o"]);
         });
     });
 });

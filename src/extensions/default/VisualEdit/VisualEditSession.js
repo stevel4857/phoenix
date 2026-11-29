@@ -20,15 +20,19 @@ define(function (require, exports, module) {
     const PreferencesManager = brackets.getModule("preferences/PreferencesManager");
     const ProjectManager = brackets.getModule("project/ProjectManager");
     const Assistant = require("./VisualEditAssistant");
+    const Providers = require("./VisualEditProviders");
+    const Secrets = require("./VisualEditSecrets");
     const VisualEditSource = require("./VisualEditSource");
 
     const prefs = PreferencesManager.getExtensionPrefs("visualEdit");
     const USER = { location: { scope: "user" } };
     const EDIT_ORIGIN = "visualEdit";
 
-    prefs.definePreference("apiEndpoint", "string", "https://api.openai.com/v1");
-    prefs.definePreference("model", "string", "gpt-4o-mini");
+    prefs.definePreference("provider", "string", "");
+    prefs.definePreference("apiEndpoint", "string", "");
+    prefs.definePreference("model", "string", "");
     prefs.definePreference("apiKey", "string", "");
+    prefs.definePreference("setupComplete", "boolean", false);
 
     let selection = null;
     let publishing = false;
@@ -186,23 +190,40 @@ define(function (require, exports, module) {
     }
 
     /**
-     * @return {{endpoint: string, model: string, apiKey: string}}
+     * Provider, endpoint, and model from user preferences, plus the key from local secret storage.
+     * @return {Promise<{provider: string, endpoint: string, model: string, apiKey: string, setupComplete: boolean}>}
      */
     function readSettings() {
-        return {
-            endpoint: prefs.get("apiEndpoint") || "https://api.openai.com/v1",
-            model: prefs.get("model") || "gpt-4o-mini",
-            apiKey: prefs.get("apiKey") || ""
-        };
+        return Secrets.getApiKey().then(function (apiKey) {
+            return {
+                provider: prefs.get("provider") || "",
+                endpoint: prefs.get("apiEndpoint") || "",
+                model: prefs.get("model") || "",
+                apiKey: apiKey || "",
+                setupComplete: !!prefs.get("setupComplete")
+            };
+        });
     }
 
     /**
-     * @param {{endpoint: string, model: string, apiKey: string}} settings
+     * @param {{provider: string, endpoint: string, model: string, apiKey: string}} settings
+     * @return {Promise<void>}
      */
     function writeSettings(settings) {
-        prefs.set("apiEndpoint", settings.endpoint || "", USER);
-        prefs.set("model", settings.model || "", USER);
-        prefs.set("apiKey", settings.apiKey || "", USER);
+        const provider = settings.provider || "none";
+        prefs.set("provider", provider, USER);
+        prefs.set("apiEndpoint", provider === "none" ? "" : (settings.endpoint || ""), USER);
+        prefs.set("model", provider === "none" ? "" : (settings.model || ""), USER);
+        prefs.set("setupComplete", true, USER);
+        prefs.set("apiKey", "", USER);
+        return Secrets.setApiKey(provider === "none" ? "" : (settings.apiKey || ""));
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function needsSetup() {
+        return !prefs.get("setupComplete");
     }
 
     /**
@@ -284,56 +305,63 @@ define(function (require, exports, module) {
     }
 
     /**
-     * @param {string} url
-     * @param {string} apiKey
-     * @param {string} model
-     * @param {Array} messages
+     * @param {{url: string, method: string, headers: Object, body: ?Object}} spec
      * @return {Promise<?{ok: boolean, status: number, body: string}>}
      */
-    function tryDirect(url, apiKey, model, messages) {
-        const headers = { "Content-Type": "application/json" };
-        if (apiKey) {
-            headers.Authorization = "Bearer " + apiKey;
-        }
-        return fetch(url, {
-            method: "POST",
-            headers: headers,
-            body: JSON.stringify({ model: model, messages: messages, temperature: 0.2 })
+    function dispatch(spec) {
+        return fetch(spec.url, {
+            method: spec.method,
+            headers: spec.headers,
+            body: spec.method === "GET" ? undefined : JSON.stringify(spec.body || {})
         }).then(function (response) {
             return response.text().then(function (body) {
                 return { ok: response.ok, status: response.status, body: body };
             });
         }).catch(function () {
-            return null;
+            return fetch("/visual-edit-api/forward", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(spec)
+            }).then(function (response) {
+                return response.json();
+            }).catch(function () {
+                return null;
+            });
         });
     }
 
     /**
-     * @param {{endpoint: string, model: string, apiKey: string}} settings
-     * @param {Array} messages
-     * @return {Promise<{ok: boolean, status: number, body: string}>}
+     * @param {{provider: string, endpoint: string, model: string, apiKey: string}} draft
+     * @return {Promise<{ok: boolean, models: Array.<string>, error: ?string}>}
      */
-    function complete(settings, messages) {
-        const url = Assistant.completionsUrl(settings.endpoint);
-        if (!url) {
-            return Promise.resolve({ ok: false, status: 0, body: "" });
+    function testConnection(draft) {
+        const target = Providers.connectionTarget(draft);
+        if (target.error) {
+            return Promise.resolve({ ok: false, error: target.error, models: [] });
         }
-        return tryDirect(url, settings.apiKey, settings.model, messages).then(function (direct) {
-            if (direct) {
-                return direct;
+        if (target.provider === "none") {
+            return Promise.resolve({ ok: true, models: [] });
+        }
+        if (target.needsKey && !draft.apiKey) {
+            return Promise.resolve({ ok: false, error: "need-key", models: [] });
+        }
+        return dispatch(Providers.buildProbe(target, draft.apiKey)).then(function (result) {
+            if (result && result.ok) {
+                return { ok: true, models: Providers.modelIds(result.body) };
             }
-            return fetch("/visual-edit-api/complete", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    url: url,
-                    apiKey: settings.apiKey,
-                    model: settings.model,
-                    messages: messages
-                })
-            }).then(function (response) {
-                return response.json();
-            });
+            if (result && result.status === 404 && target.model) {
+                const chat = Providers.buildChat(target, draft.apiKey, [
+                    { role: "user", content: "Reply with ok" }
+                ]);
+                return dispatch(chat).then(function (chatResult) {
+                    return {
+                        ok: !!(chatResult && chatResult.ok),
+                        models: [],
+                        error: chatResult && chatResult.ok ? "" : "upstream"
+                    };
+                });
+            }
+            return { ok: false, models: [], error: "upstream" };
         });
     }
 
@@ -343,10 +371,29 @@ define(function (require, exports, module) {
      * @return {Promise<{ok: boolean, summary: ?string, error: ?string}>}
      */
     function ask(request, scopeToSelection) {
-        const settings = readSettings();
-        if (!settings.apiKey && !/localhost|127\.0\.0\.1/i.test(settings.endpoint)) {
-            return Promise.resolve({ ok: false, error: "need-key" });
-        }
+        return readSettings().then(function (settings) {
+            if (!settings.provider || settings.provider === "none") {
+                return { ok: false, error: "no-provider" };
+            }
+            const resolved = Providers.resolveChoice(settings);
+            if (resolved.error) {
+                return { ok: false, error: resolved.error };
+            }
+            if (resolved.needsKey && !settings.apiKey) {
+                return { ok: false, error: "need-key" };
+            }
+            return askResolved(request, scopeToSelection, resolved, settings.apiKey);
+        });
+    }
+
+    /**
+     * @param {string} request
+     * @param {boolean} scopeToSelection
+     * @param {Object} resolved
+     * @param {string} apiKey
+     * @return {Promise<{ok: boolean, summary: ?string, error: ?string}>}
+     */
+    function askResolved(request, scopeToSelection, resolved, apiKey) {
         return buildContext().then(function (context) {
             if (!context.ok) {
                 return context;
@@ -355,7 +402,7 @@ define(function (require, exports, module) {
                 return { ok: false, error: "no-selection" };
             }
             const messages = Assistant.buildMessages(request, context, scopeToSelection);
-            return complete(settings, messages).then(function (result) {
+            return dispatch(Providers.buildChat(resolved, apiKey, messages)).then(function (result) {
                 if (!result || !result.ok) {
                     return { ok: false, error: "upstream", detail: result && result.body };
                 }
@@ -440,9 +487,27 @@ define(function (require, exports, module) {
         });
     }
 
+    function migrateLegacyKey() {
+        const legacy = prefs.get("apiKey");
+        if (!legacy) {
+            return Promise.resolve();
+        }
+        return Secrets.setApiKey(legacy).then(function () {
+            prefs.set("apiKey", "", USER);
+            if (!prefs.get("provider")) {
+                prefs.set("provider", "openai", USER);
+                prefs.set("setupComplete", true, USER);
+            }
+        }).catch(function () {
+            return null;
+        });
+    }
+
     function start() {
-        publishContext();
-        pump();
+        migrateLegacyKey().then(function () {
+            publishContext();
+            pump();
+        });
     }
 
     exports.noteSelection = noteSelection;
@@ -450,6 +515,8 @@ define(function (require, exports, module) {
     exports.buildContext = buildContext;
     exports.readSettings = readSettings;
     exports.writeSettings = writeSettings;
+    exports.needsSetup = needsSetup;
+    exports.testConnection = testConnection;
     exports.ask = ask;
     exports.applyEdits = applyEdits;
     exports.publishContext = publishContext;

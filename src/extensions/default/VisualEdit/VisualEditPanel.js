@@ -15,16 +15,13 @@ define(function (require, exports, module) {
 
     const Strings = brackets.getModule("strings");
     const Session = require("./VisualEditSession");
+    const Setup = require("./VisualEditSetup");
 
     let panel = null;
     let requestBox = null;
     let scopeBox = null;
     let logBox = null;
     let sendButton = null;
-    let settingsBox = null;
-    let endpointInput = null;
-    let modelInput = null;
-    let keyInput = null;
     let busy = false;
 
     /**
@@ -69,6 +66,9 @@ define(function (require, exports, module) {
             "bad-path": Strings.VISUAL_EDIT_AI_BAD_EDIT,
             "not-found": Strings.VISUAL_EDIT_AI_BAD_EDIT,
             "not-unique": Strings.VISUAL_EDIT_AI_BAD_EDIT,
+            "no-provider": Strings.VISUAL_EDIT_AI_NEED_SETUP,
+            "need-endpoint": Strings.VISUAL_EDIT_AI_NEED_ENDPOINT,
+            "need-model": Strings.VISUAL_EDIT_AI_NEED_MODEL,
             "upstream": Strings.VISUAL_EDIT_AI_UPSTREAM,
             "too-many": Strings.VISUAL_EDIT_AI_BAD_EDIT,
             "too-large": Strings.VISUAL_EDIT_AI_BAD_EDIT,
@@ -77,27 +77,11 @@ define(function (require, exports, module) {
         return map[code] || Strings.VISUAL_EDIT_AI_UPSTREAM;
     }
 
-    function saveSettings() {
-        Session.writeSettings({
-            endpoint: endpointInput.value.trim(),
-            model: modelInput.value.trim(),
-            apiKey: keyInput.value
-        });
-    }
-
-    function loadSettings() {
-        const settings = Session.readSettings();
-        endpointInput.value = settings.endpoint;
-        modelInput.value = settings.model;
-        keyInput.value = settings.apiKey;
-    }
-
     function send() {
         const request = requestBox.value.trim();
         if (!request || busy) {
             return;
         }
-        saveSettings();
         busy = true;
         sendButton.disabled = true;
         log(Strings.VISUAL_EDIT_AI_WORKING, false);
@@ -138,28 +122,14 @@ define(function (require, exports, module) {
         settingsButton.type = "button";
         actions.appendChild(sendButton);
         actions.appendChild(settingsButton);
-        settingsBox = el("div", "visual-edit-ai-settings");
-        settingsBox.hidden = true;
-        endpointInput = field(Strings.VISUAL_EDIT_AI_ENDPOINT, "text");
-        modelInput = field(Strings.VISUAL_EDIT_AI_MODEL, "text");
-        keyInput = field(Strings.VISUAL_EDIT_AI_KEY, "password");
-        const hint = el("p", "visual-edit-ai-hint", Strings.VISUAL_EDIT_AI_KEY_HINT);
-        settingsBox.appendChild(endpointInput.label);
-        settingsBox.appendChild(modelInput.label);
-        settingsBox.appendChild(keyInput.label);
-        settingsBox.appendChild(hint);
-        endpointInput = endpointInput.input;
-        modelInput = modelInput.input;
-        keyInput = keyInput.input;
         panel.appendChild(head);
         panel.appendChild(logBox);
         panel.appendChild(scopeLabel);
         panel.appendChild(requestBox);
         panel.appendChild(actions);
-        panel.appendChild(settingsBox);
         sendButton.addEventListener("click", send);
         settingsButton.addEventListener("click", function () {
-            settingsBox.hidden = !settingsBox.hidden;
+            Setup.open(false);
         });
         requestBox.addEventListener("keydown", function (event) {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -167,27 +137,7 @@ define(function (require, exports, module) {
                 send();
             }
         });
-        [endpointInput, modelInput, keyInput].forEach(function (input) {
-            input.addEventListener("change", saveSettings);
-        });
-        loadSettings();
         log(Strings.VISUAL_EDIT_AI_INTRO, false);
-    }
-
-    /**
-     * @param {string} labelText
-     * @param {string} type
-     * @return {{label: HTMLElement, input: HTMLInputElement}}
-     */
-    function field(labelText, type) {
-        const label = el("label", "visual-edit-ai-field");
-        label.appendChild(el("span", "", labelText));
-        const input = document.createElement("input");
-        input.type = type;
-        input.autocomplete = "off";
-        input.spellcheck = false;
-        label.appendChild(input);
-        return { label: label, input: input };
     }
 
     function ensurePanel() {

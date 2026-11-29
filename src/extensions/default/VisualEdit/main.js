@@ -31,6 +31,7 @@ define(function (require, exports, module) {
     const VisualEditSource = require("./VisualEditSource");
     const VisualEditSession = require("./VisualEditSession");
     const VisualEditPanel = require("./VisualEditPanel");
+    const VisualEditSetup = require("./VisualEditSetup");
 
     const COMMAND_ID = "visualEdit.toggle";
     const STRUCTURAL = { html: true, head: true, body: true };
@@ -523,6 +524,7 @@ define(function (require, exports, module) {
         registerEditorApi();
         ensureButton();
         VisualEditSession.start();
+        VisualEditSetup.maybeShow();
         toolbarWatcher = new MutationObserver(ensureButton);
         if (document.body) {
             toolbarWatcher.observe(document.body, { childList: true, subtree: true });
