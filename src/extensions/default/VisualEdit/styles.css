@@ -8,7 +8,120 @@
     color: #4aa3ff;
 }
 
-#visualEditToggleButton .visual-edit-icon {
+#visualEditToggleButton .visual-edit-icon,
+#visualEditAssistantButton .visual-edit-icon {
     font-size: 13px;
     line-height: 1;
+}
+
+#visualEditAssistantButton.selected {
+    color: #4aa3ff;
+}
+
+.visual-edit-assistant.forced-hidden {
+    display: none !important;
+}
+
+.visual-edit-assistant {
+    width: 300px;
+    flex: 0 0 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 10px;
+    background: #1b1d22;
+    color: #e8eaed;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12px;
+    min-height: 0;
+}
+
+.visual-edit-ai-head {
+    font-weight: 600;
+}
+
+.visual-edit-ai-log {
+    flex: 1 1 auto;
+    min-height: 72px;
+    max-height: 180px;
+    overflow: auto;
+    background: #111317;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+.visual-edit-ai-line {
+    margin: 0 0 6px;
+    line-height: 1.4;
+}
+
+.visual-edit-ai-line.is-error {
+    color: #ffb4a8;
+}
+
+.visual-edit-ai-scope {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.visual-edit-ai-request {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    min-height: 72px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    background: #111317;
+    color: #e8eaed;
+    padding: 6px;
+    font: inherit;
+}
+
+.visual-edit-ai-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.visual-edit-ai-send,
+.visual-edit-ai-settings-btn {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #2a2f38;
+    color: #e8eaed;
+    border-radius: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.visual-edit-ai-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.visual-edit-ai-settings[hidden] {
+    display: none !important;
+}
+
+.visual-edit-ai-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.visual-edit-ai-field input {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    background: #111317;
+    color: #e8eaed;
+    padding: 4px 6px;
+    font: inherit;
+}
+
+.visual-edit-ai-hint {
+    margin: 0;
+    color: #b8bdc7;
+    line-height: 1.4;
 }

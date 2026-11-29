@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const httpProxy = require('http-proxy');
 const { startBuilderHub } = require('./phoenix-builder-mcp/serve-hub.cjs');
+const visualEditApi = require('./src/extensions/default/VisualEdit/local-api');
 
 const ACCOUNT_PROD = 'https://account.phcode.dev';
 const ACCOUNT_STAGING = 'https://account-stage.phcode.dev';
@@ -283,6 +284,13 @@ const server = http.createServer((req, res) => {
 
         res.writeHead(200, headers);
         res.end(JSON.stringify(response));
+        return;
+    }
+
+    // Visual Edit local API. Loopback only; the key is never logged.
+    if (parsedUrl.pathname === '/visual-edit-api' ||
+            parsedUrl.pathname.startsWith('/visual-edit-api/')) {
+        visualEditApi.handle(req, res);
         return;
     }
 

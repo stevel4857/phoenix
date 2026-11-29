@@ -29,6 +29,8 @@ define(function (require, exports, module) {
     const LiveDevProtocol = brackets.getModule("LiveDevelopment/MultiBrowserImpl/protocol/LiveDevProtocol");
     const Strings = brackets.getModule("strings");
     const VisualEditSource = require("./VisualEditSource");
+    const VisualEditSession = require("./VisualEditSession");
+    const VisualEditPanel = require("./VisualEditPanel");
 
     const COMMAND_ID = "visualEdit.toggle";
     const STRUCTURAL = { html: true, head: true, body: true };
@@ -190,6 +192,7 @@ define(function (require, exports, module) {
         if (!info || !info.tagId) {
             return { ok: false };
         }
+        VisualEditSession.noteSelection(info);
         revealTag(info.tagId);
         return { ok: true };
     }
@@ -467,11 +470,12 @@ define(function (require, exports, module) {
      * Add the toolbar button once the Live Preview panel exists.
      */
     function ensureButton() {
-        if (document.getElementById("visualEditToggleButton")) {
-            return;
-        }
         const toolbar = document.querySelector("#live-preview-plugin-toolbar .lp-toolbar-left");
         if (!toolbar) {
+            return;
+        }
+        if (document.getElementById("visualEditToggleButton")) {
+            VisualEditPanel.ensureButton();
             return;
         }
         const button = document.createElement("button");
@@ -495,6 +499,7 @@ define(function (require, exports, module) {
         } else {
             toolbar.appendChild(button);
         }
+        VisualEditPanel.ensureButton();
     }
 
     function registerEditorApi() {
@@ -517,6 +522,7 @@ define(function (require, exports, module) {
         ExtensionUtils.loadStyleSheet(module, "styles.css");
         registerEditorApi();
         ensureButton();
+        VisualEditSession.start();
         toolbarWatcher = new MutationObserver(ensureButton);
         if (document.body) {
             toolbarWatcher.observe(document.body, { childList: true, subtree: true });

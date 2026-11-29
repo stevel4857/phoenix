@@ -170,6 +170,7 @@ define(function (require, exports, module) {
     require("spec/AIModelEffort-test");
     require("spec/AIFilePermissions-test");
     require("spec/VisualEdit-test");
+    require("spec/VisualEditAssistant-test");
     // pro test suite optional components
     require("./pro-test-suite");
     // todo TEST_MODERN
