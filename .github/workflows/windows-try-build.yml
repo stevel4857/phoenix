@@ -11,6 +11,7 @@ on:
       - cursor/visual-edit-live-preview-77a3
     paths:
       - .github/workflows/windows-try-build.yml
+      - gulpfile.js/index.js
       - src/extensions/default/VisualEdit/**
       - scripts/setup-dev.js
 
