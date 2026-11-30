@@ -460,10 +460,34 @@ async function main() {
         }
         record("Drag saved the new card order", true, "");
 
+        await sleep(1000);
+        if (!(await frame.locator(".ph-visual-edit-mode").count())) {
+            await page.locator("#visualEditToggleButton").click();
+            await sleep(400);
+            if (!(await frame.locator(".ph-visual-edit-mode").count())) {
+                await page.locator("#visualEditToggleButton").click();
+            }
+            await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
+        }
+        await frame.locator("#hero").waitFor({ timeout: 20000 });
         await frame.locator("#hero").evaluate(function (el) {
             el.click();
         });
-        await frame.getByRole("button", { name: "Replace image" }).click();
+        const replacedClick = await frame.locator("body").evaluate(function () {
+            const buttons = document.querySelectorAll("button");
+            for (let i = 0; i < buttons.length; i++) {
+                if (buttons[i].textContent.indexOf("Replace image") !== -1 && !buttons[i].hidden) {
+                    buttons[i].click();
+                    return "clicked";
+                }
+            }
+            const bar = document.querySelector(".ph-visual-edit-bar");
+            return bar ? bar.innerText.slice(0, 160) : "no bar";
+        });
+        console.log("Replace " + replacedClick);
+        if (replacedClick !== "clicked") {
+            throw new Error("Replace image was not offered: " + replacedClick);
+        }
         await saveEditor(page);
         const replaced = await waitForFile(pageFile, function (text) {
             return text.indexOf("incoming.png") !== -1;
@@ -474,9 +498,31 @@ async function main() {
         }
         record("Replace image saved the new picture", true, "");
 
-        const alt = frame.locator("label", { hasText: "Alt text" }).locator("input");
-        await alt.fill("Front porch");
-        await alt.press("Enter");
+        const altSet = await frame.locator("body").evaluate(function () {
+            const labels = document.querySelectorAll("label");
+            for (let i = 0; i < labels.length; i++) {
+                if (labels[i].textContent.indexOf("Alt text") === -1 || labels[i].hidden) {
+                    continue;
+                }
+                const input = labels[i].querySelector("input");
+                if (!input) {
+                    return false;
+                }
+                input.focus();
+                input.value = "Front porch";
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                input.dispatchEvent(new KeyboardEvent("keydown", {
+                    bubbles: true,
+                    cancelable: true,
+                    key: "Enter"
+                }));
+                return true;
+            }
+            return false;
+        });
+        if (!altSet) {
+            throw new Error("Alt text was not offered");
+        }
         await saveEditor(page);
         const described = await waitForFile(pageFile, function (text) {
             return text.indexOf("Front porch") !== -1;
