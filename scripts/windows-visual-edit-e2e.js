@@ -1,12 +1,12 @@
 /*
  * Drives the built Windows desktop app through Visual Edit.
- * Phoenix is started with a remote debugging port so Playwright can click it.
+ * tauri-driver launches Phoenix and exposes it to WebDriver.
  */
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { chromium } = require("@playwright/test");
+const { Builder, By, Key, until } = require("selenium-webdriver");
 
 const repoRoot = path.resolve(__dirname, "..");
 const fixtureSource = path.join(repoRoot, "test", "fixtures", "visual-edit-desktop");
@@ -15,13 +15,12 @@ const shotDir = process.env.PHOENIX_E2E_SHOTS
     : path.join(repoRoot, "test-results", "visual-edit-desktop");
 const exePath = process.env.PHOENIX_E2E_EXE;
 const summaryPath = process.env.GITHUB_STEP_SUMMARY || "";
-
 const steps = [];
 
 /**
  * @param {string} name
  * @param {boolean} ok
- * @param {string} detail
+ * @param {string=} detail
  */
 function record(name, ok, detail) {
     steps.push({ name: name, ok: ok, detail: detail || "" });
@@ -39,106 +38,49 @@ function sleep(ms) {
 }
 
 /**
- * @return {Promise<void>}
- */
-function logTail() {
-    try {
-        const text = fs.readFileSync(path.join(shotDir, "phoenix-out.txt"), "utf8");
-        return text.slice(-4000);
-    } catch (err) {
-        return "";
-    }
-}
-
-/**
- * @param {import('child_process').ChildProcess} child
- * @return {Promise<void>}
- */
-async function waitForDebugger(child) {
-    for (let i = 0; i < 90; i++) {
-        if (child.exitCode !== null) {
-            throw new Error("Phoenix exited early with " + child.exitCode + "\n" + logTail());
-        }
-        try {
-            const response = await fetch("http://127.0.0.1:9222/json/version");
-            if (response.ok) {
-                return;
-            }
-        } catch (err) {
-            // Phoenix is still starting.
-        }
-        await sleep(1000);
-    }
-    let ports = "";
-    try {
-        ports = require("child_process").execSync("netstat -ano | findstr 9222", { encoding: "utf8" });
-    } catch (err) {
-        ports = "port 9222 is not listening";
-    }
-    throw new Error("Phoenix did not open a debugging port\n" + ports + "\n" + logTail());
-}
-
-/**
- * @param {import('@playwright/test').Page} page
+ * @param {import('selenium-webdriver').WebDriver} driver
  * @param {string} name
  */
-async function shot(page, name) {
+async function shot(driver, name) {
     fs.mkdirSync(shotDir, { recursive: true });
-    await page.screenshot({ path: path.join(shotDir, name), fullPage: false });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- */
-async function dismissNotices(page) {
-    const skip = page.locator("button.visual-edit-setup-skip");
-    if (await skip.count()) {
-        await skip.first().click({ timeout: 2000 }).catch(function () {});
-    }
-    await page.evaluate(function () {
-        const popup = document.querySelector("#healthdata-firstlaunch-popup");
-        if (popup) {
-            popup.remove();
-        }
-    }).catch(function () {});
+    const image = await driver.takeScreenshot();
+    fs.writeFileSync(path.join(shotDir, name), Buffer.from(image, "base64"));
 }
 
 /**
  * @param {string} filePath
  * @param {function(string): boolean} ready
+ * @return {Promise<string>}
  */
 async function waitForFile(filePath, ready) {
+    let text = "";
     for (let i = 0; i < 40; i++) {
         if (fs.existsSync(filePath)) {
-            const text = fs.readFileSync(filePath, "utf8");
+            text = fs.readFileSync(filePath, "utf8");
             if (ready(text)) {
                 return text;
             }
         }
         await sleep(500);
     }
-    return fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+    return text;
 }
 
 /**
- * @param {import('@playwright/test').BrowserContext} context
- * @return {Promise<import('@playwright/test').Page>}
+ * @param {import('selenium-webdriver').WebDriver} driver
  */
-async function waitForEditor(context) {
-    for (let i = 0; i < 60; i++) {
-        const pages = context.pages();
-        for (let p = 0; p < pages.length; p++) {
-            const page = pages[p];
-            const ready = await page.locator("#project-files-container").count().catch(function () {
-                return 0;
-            });
-            if (ready) {
-                return page;
-            }
-        }
-        await sleep(1000);
+async function dismissNotices(driver) {
+    const skips = await driver.findElements(By.css("button.visual-edit-setup-skip"));
+    if (skips.length) {
+        await skips[0].click();
+        await sleep(400);
     }
-    throw new Error("The editor window did not appear");
+    await driver.executeScript(function () {
+        const popup = document.querySelector("#healthdata-firstlaunch-popup");
+        if (popup) {
+            popup.remove();
+        }
+    });
 }
 
 /**
@@ -168,47 +110,53 @@ async function main() {
     fs.cpSync(fixtureSource, work, { recursive: true });
     const pageFile = path.join(work, "index.html");
     const imageFile = path.join(work, "incoming.png");
+    fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
     console.log("Launching " + exePath);
     console.log("Project " + work);
-    fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
-    const logPath = path.join(shotDir, "phoenix-out.txt");
-    const log = fs.openSync(logPath, "a");
-    const child = spawn(exePath, [work], {
-        env: Object.assign({}, process.env, {
-            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222 --remote-allow-origins=*"
-        }),
-        stdio: ["ignore", log, log]
-    });
-    child.on("exit", function (code) {
-        console.log("Phoenix exited with " + code);
-    });
-    let browser = null;
+
+    const tauriDriver = spawn("tauri-driver", [], { stdio: "inherit" });
+    await sleep(1500);
+    let driver = null;
     let exitCode = 1;
     try {
-        await waitForDebugger(child);
-        browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
-        const context = browser.contexts()[0];
-        const page = await waitForEditor(context);
-        await page.bringToFront();
-        await dismissNotices(page);
-        await page.waitForTimeout(1500);
-        await dismissNotices(page);
-        await shot(page, "01-opened.png");
+        driver = await new Builder()
+            .usingServer("http://127.0.0.1:4444/")
+            .withCapabilities({
+                browserName: "wry",
+                "tauri:options": {
+                    application: exePath,
+                    args: [work]
+                }
+            })
+            .build();
+        await driver.wait(until.elementLocated(By.css("#project-files-container")), 90000);
+        await dismissNotices(driver);
+        await sleep(1000);
+        await dismissNotices(driver);
+        await shot(driver, "01-opened.png");
         record("Phoenix opened the sample folder", true, "");
 
-        const fileLink = page.locator("#project-files-container a.jstree-anchor", { hasText: "index.html" });
-        await fileLink.first().click({ timeout: 30000 });
-        await page.locator("#toolbar-go-live").click();
-        const frame = page.frameLocator("#panel-live-preview-frame");
-        await frame.locator("#sale").waitFor({ timeout: 90000 });
-        await page.locator("#visualEditToggleButton").click();
-        await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
-        await shot(page, "02-preview.png");
+        const fileLink = await driver.wait(
+            until.elementLocated(By.xpath("//div[@id='project-files-container']//a[contains(.,'index.html')]")),
+            30000
+        );
+        await fileLink.click();
+        await driver.findElement(By.css("#toolbar-go-live")).click();
+        const preview = await driver.wait(until.elementLocated(By.css("#panel-live-preview-frame")), 30000);
+        await driver.switchTo().frame(preview);
+        await driver.wait(until.elementLocated(By.css("#sale")), 90000);
+        await driver.switchTo().defaultContent();
+        await driver.findElement(By.css("#visualEditToggleButton")).click();
+        await driver.switchTo().frame(preview);
+        await driver.wait(until.elementLocated(By.css(".ph-visual-edit-mode")), 20000);
+        await driver.switchTo().defaultContent();
+        await shot(driver, "02-preview.png");
         record("Live Preview and Visual Edit are on", true, "");
 
-        await frame.locator("#sale").click();
-        await frame.getByRole("button", { name: "Edit text", exact: true }).waitFor({ timeout: 15000 });
-        const layout = await frame.locator("body").evaluate(function () {
+        await driver.switchTo().frame(preview);
+        await driver.findElement(By.css("#sale")).click();
+        await driver.wait(until.elementLocated(By.xpath("//button[normalize-space()='Edit text']")), 15000);
+        const layout = await driver.executeScript(function () {
             const heading = document.querySelector("#sale").getBoundingClientRect();
             const bar = document.querySelector(".ph-visual-edit-bar");
             const margin = document.querySelector(".ph-visual-edit-margin");
@@ -219,12 +167,12 @@ async function main() {
             const marginStyle = margin ? getComputedStyle(margin) : null;
             return {
                 covers: covers,
-                barHidden: bar.hidden,
-                marginPointer: marginStyle ? marginStyle.pointerEvents : "",
-                marginBackground: marginStyle ? marginStyle.backgroundColor : ""
+                barHidden: !!bar.hidden,
+                marginPointer: marginStyle ? marginStyle.pointerEvents : ""
             };
         });
-        await shot(page, "03-selected.png");
+        await driver.switchTo().defaultContent();
+        await shot(driver, "03-selected.png");
         if (layout.covers || layout.barHidden) {
             throw new Error("The toolbar covers the heading or is hidden: " + JSON.stringify(layout));
         }
@@ -233,95 +181,105 @@ async function main() {
         }
         record("The selection chrome does not cover the heading", true, "");
 
-        await frame.getByRole("button", { name: "Edit text", exact: true }).click();
-        const heading = frame.locator("#sale");
+        await driver.switchTo().frame(preview);
+        const heading = await driver.findElement(By.css("#sale"));
+        await driver.findElement(By.xpath("//button[normalize-space()='Edit text']")).click();
         await heading.click();
-        await page.keyboard.press("Control+A");
-        await page.keyboard.type("Land and homes");
-        await page.keyboard.press("Enter");
+        await heading.sendKeys(Key.CONTROL, "a");
+        await heading.sendKeys("Land and homes");
+        await heading.sendKeys(Key.ENTER);
         const edited = await waitForFile(pageFile, function (text) {
             return text.indexOf("Land and homes") !== -1;
         });
-        await shot(page, "04-text-edited.png");
+        await driver.switchTo().defaultContent();
+        await shot(driver, "04-text-edited.png");
         if (edited.indexOf("Land and homes") === -1) {
             throw new Error("The heading text was not saved");
         }
         record("Typing changed the heading in the file", true, "");
 
-        await frame.locator("#card-b").click();
-        const handle = frame.getByRole("button", { name: "Drag", exact: true });
-        await handle.waitFor({ timeout: 10000 });
-        const handleBox = await handle.boundingBox();
-        const cardBox = await frame.locator("#card-a").boundingBox();
-        if (!handleBox || !cardBox) {
-            throw new Error("The drag handle or the card has no box");
-        }
-        await page.mouse.move(handleBox.x + 8, handleBox.y + 8);
-        await page.mouse.down();
-        await page.mouse.move(cardBox.x + 24, cardBox.y + 6, { steps: 15 });
-        await shot(page, "05-dragging.png");
-        await page.mouse.up();
+        await driver.switchTo().frame(preview);
+        await driver.findElement(By.css("#card-b")).click();
+        const handle = await driver.findElement(By.xpath("//button[normalize-space()='Drag']"));
+        const card = await driver.findElement(By.css("#card-a"));
+        await driver.actions({ async: true })
+            .move({ origin: handle })
+            .press()
+            .move({ origin: card, x: 20, y: 6 })
+            .release()
+            .perform();
         const moved = await waitForFile(pageFile, function (text) {
-            return text.indexOf("card-b") < text.indexOf("card-a");
+            return text.indexOf('id="card-b"') !== -1 &&
+                text.indexOf('id="card-b"') < text.indexOf('id="card-a"');
         });
-        await shot(page, "05-dragged.png");
-        if (moved.indexOf("card-b") > moved.indexOf("card-a")) {
+        await driver.switchTo().defaultContent();
+        await shot(driver, "05-dragged.png");
+        if (moved.indexOf('id="card-b"') > moved.indexOf('id="card-a"')) {
             throw new Error("The card order was not saved");
         }
         record("Drag saved the new card order", true, "");
 
-        await frame.locator("#hero").click();
-        await frame.getByRole("button", { name: "Replace image", exact: true }).click();
+        await driver.switchTo().frame(preview);
+        await driver.findElement(By.css("#hero")).click();
+        await driver.findElement(By.xpath("//button[normalize-space()='Replace image']")).click();
         const replaced = await waitForFile(pageFile, function (text) {
             return text.indexOf("incoming.png") !== -1;
         });
-        await shot(page, "06-image.png");
+        await driver.switchTo().defaultContent();
+        await shot(driver, "06-image.png");
         if (replaced.indexOf("incoming.png") === -1) {
             throw new Error("The image address was not saved");
         }
         record("Replace image saved the new picture", true, "");
 
-        const alt = frame.locator("label", { hasText: "Alt text" }).locator("input");
-        await alt.fill("Front porch");
-        await alt.press("Enter");
+        await driver.switchTo().frame(preview);
+        const alt = await driver.findElement(By.xpath("//label[contains(.,'Alt text')]//input"));
+        await alt.clear();
+        await alt.sendKeys("Front porch", Key.ENTER);
         const described = await waitForFile(pageFile, function (text) {
             return text.indexOf("Front porch") !== -1;
         });
-        await shot(page, "07-alt.png");
+        await driver.switchTo().defaultContent();
+        await shot(driver, "07-alt.png");
         if (described.indexOf("Front porch") === -1) {
             throw new Error("The alt text was not saved");
         }
         record("Alt text was saved", true, "");
 
-        await page.route("**/api.github.com/repos/stevel4857/phoenix/releases**", function (route) {
-            route.fulfill({
-                status: 200,
-                contentType: "application/json",
-                body: JSON.stringify([{
-                    tag_name: "visual-edit-windows-9999",
-                    draft: false,
-                    assets: [{
-                        name: "Phoenix-setup.exe",
-                        browser_download_url: "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/Phoenix-setup.exe"
-                    }]
-                }])
-            });
+        await driver.executeScript(function () {
+            const original = window.fetch;
+            window.fetch = function (url, options) {
+                if (String(url).indexOf("api.github.com/repos/stevel4857/phoenix/releases") !== -1) {
+                    const body = JSON.stringify([{
+                        tag_name: "visual-edit-windows-9999",
+                        draft: false,
+                        assets: [{
+                            name: "Phoenix-setup.exe",
+                            browser_download_url: "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/Phoenix-setup.exe"
+                        }]
+                    }]);
+                    return Promise.resolve(new Response(body, {
+                        status: 200,
+                        headers: { "Content-Type": "application/json" }
+                    }));
+                }
+                return original.call(window, url, options);
+            };
         });
-        await page.locator("#help-menu > a").click();
-        await page.locator("#help-menu a.menuAnchor", { hasText: "Check for Updates" }).click();
-        await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
-        await shot(page, "08-update-notice.png");
-        await page.getByRole("button", { name: "Later", exact: true }).click();
+        await driver.findElement(By.css("#help-menu > a")).click();
+        await driver.findElement(By.xpath("//li[@id='help-menu']//a[contains(.,'Check for Updates')]")).click();
+        await driver.wait(until.elementLocated(By.xpath("//*[contains(.,'A new version of Phoenix is ready')]")), 20000);
+        await shot(driver, "08-update-notice.png");
+        await driver.findElement(By.xpath("//button[normalize-space()='Later']")).click();
         record("A newer build shows the update notice", true, "");
         exitCode = 0;
     } finally {
         writeSummary(exitCode);
-        if (browser) {
-            await browser.close().catch(function () {});
+        if (driver) {
+            await driver.quit().catch(function () {});
         }
-        if (child.pid) {
-            spawn("taskkill", ["/F", "/T", "/PID", String(child.pid)], { stdio: "ignore" });
-        }
+        spawn("taskkill", ["/F", "/IM", "tauri-driver.exe"], { stdio: "ignore" });
+        spawn("taskkill", ["/F", "/IM", "Phoenix Code Experimental Build.exe"], { stdio: "ignore" });
     }
     process.exit(exitCode);
 }

@@ -68,10 +68,23 @@ jobs:
           npm ci
           npm run releaseDistBundle
 
+      - name: Install the desktop test driver
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --version 0.1.6
+          $edge = (Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").VersionInfo.ProductVersion
+          $zip = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
+          Invoke-WebRequest "https://msedgedriver.azureedge.net/$edge/edgedriver_win64.zip" -OutFile $zip
+          $dest = Join-Path $env:RUNNER_TEMP "edgedriver"
+          Expand-Archive $zip -DestinationPath $dest -Force
+          Add-Content $env:GITHUB_PATH $dest
+          New-Item -ItemType Directory -Force -Path e2e-driver | Out-Null
+          Set-Location e2e-driver
+          npm init -y | Out-Null
+          npm install selenium-webdriver@4.27.0 --silent
+
       - name: Test Visual Edit in the desktop app
         shell: pwsh
-        env:
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 --remote-allow-origins=*
         run: |
           $exe = Get-ChildItem phoenix-desktop\src-tauri\target\release\*.exe |
             Where-Object { $_.Name -notmatch 'phnode|setup' } |
@@ -81,6 +94,7 @@ jobs:
           Write-Host "Testing $($exe.FullName)"
           $env:PHOENIX_E2E_EXE = $exe.FullName
           $env:PHOENIX_E2E_SHOTS = Join-Path (Get-Location) "phoenix\test-results\visual-edit-desktop"
+          $env:NODE_PATH = Join-Path (Get-Location) "e2e-driver\node_modules"
           node phoenix/scripts/windows-visual-edit-e2e.js
 
       - name: Save Visual Edit screenshots
