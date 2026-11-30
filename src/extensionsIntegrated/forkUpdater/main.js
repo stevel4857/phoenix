@@ -232,6 +232,30 @@ define(function (require, exports, module) {
     }
 
     /**
+     * @return {Promise<string>}
+     */
+    function desktopTempDir() {
+        const pathApi = window.__TAURI__ && window.__TAURI__.path;
+        const readers = pathApi ? [pathApi.tempDir, pathApi.cacheDir, pathApi.appLocalDataDir] : [];
+        function next(index) {
+            if (index >= readers.length || !readers[index]) {
+                return Promise.reject(new Error("download"));
+            }
+            return Promise.resolve().then(function () {
+                return readers[index].call(pathApi);
+            }).then(function (dir) {
+                if (!dir) {
+                    return next(index + 1);
+                }
+                return dir;
+            }, function () {
+                return next(index + 1);
+            });
+        }
+        return next(0);
+    }
+
+    /**
      * @param {string} tempDir
      * @param {number} build
      * @return {string}
@@ -311,7 +335,7 @@ define(function (require, exports, module) {
             if (!expected) {
                 throw new Error("checksum");
             }
-            return window.__TAURI__.path.tempDir().then(function (tempDir) {
+            return desktopTempDir().then(function (tempDir) {
                 setupPath = installerPath(tempDir, release.build);
                 return tauriInvoke("download_fork_setup", {
                     url: release.url,
@@ -342,6 +366,12 @@ define(function (require, exports, module) {
                 stopProgress();
             }
             console.error("Fork update could not install", err);
+            try {
+                window.__phoenixLastUpdateError = typeof err === "string" ? err :
+                    (err && (err.stack || err.message)) || String(err);
+            } catch (ignore) {
+                window.__phoenixLastUpdateError = "unknown";
+            }
             if (setupPath && window.__TAURI__ && window.__TAURI__.fs && window.__TAURI__.fs.removeFile) {
                 window.__TAURI__.fs.removeFile(setupPath).catch(function () {
                     // The notice still has to explain the failure when the file cannot be removed.

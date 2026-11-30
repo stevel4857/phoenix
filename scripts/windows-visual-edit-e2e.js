@@ -1004,8 +1004,12 @@ async function main() {
         const invokeLog = await page.evaluate(function () {
             return (window.__phoenixInvokeLog || []).join(" | ");
         });
+        const updateError = await page.evaluate(function () {
+            return window.__phoenixLastUpdateError || "";
+        });
         console.log("Checksum dialog " + checksumNote);
         console.log("Invoke log " + invokeLog);
+        console.log("Update error " + updateError);
         await page.getByText("The new Phoenix did not match its checksum. It was not installed.").waitFor({ timeout: 20000 });
         await page.getByText("You can download it from the release page.").waitFor({ timeout: 5000 });
         await shot(page, "10-checksum.png");
