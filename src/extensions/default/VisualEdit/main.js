@@ -145,6 +145,10 @@ define(function (require, exports, module) {
     function holdPreviewForTyping(hold) {
         previewFocusHold = !!hold;
         window.__visualEditHoldFocus = previewFocusHold;
+        const live = liveContext();
+        if (live && live.disableHighlightOnCursorActivity) {
+            live.disableHighlightOnCursorActivity(previewFocusHold);
+        }
         if (previewFocusHold) {
             reclaimPreviewFocus();
         }

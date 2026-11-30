@@ -617,13 +617,25 @@ async function main() {
 
         const point = await previewScreenPoint(page, frame, "#sale");
         realClick(point);
-        await sleep(500);
-        const typing = await frame.locator("#sale").evaluate(function (el) {
-            return el.getAttribute("contenteditable") || "";
-        });
+        let typing = { ok: false, html: "" };
+        for (let i = 0; i < 10; i++) {
+            typing = await frame.locator("#sale").evaluate(function (el) {
+                const field = el.matches("[contenteditable], .ph-visual-edit-editing") ? el :
+                    el.querySelector("[contenteditable], .ph-visual-edit-editing");
+                return {
+                    ok: !!field,
+                    html: el.outerHTML.slice(0, 500)
+                };
+            });
+            if (typing.ok) {
+                break;
+            }
+            await sleep(200);
+        }
+        console.log("Sale html " + typing.html);
         await shot(page, "03-clicked.png");
-        if (!typing) {
-            throw new Error("A real click did not start typing");
+        if (!typing.ok) {
+            throw new Error("A real click did not start typing " + typing.html);
         }
         record("A real click on the heading starts typing", true, "");
         realType(" Hello{ENTER}");

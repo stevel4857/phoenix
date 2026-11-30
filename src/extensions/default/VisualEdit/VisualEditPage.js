@@ -681,7 +681,9 @@
     }
 
     function showSelection(el, notify, typing) {
-        cancelTextEdit(true);
+        if (!(typing && editing && (editing.parent === el || editing.field === el))) {
+            cancelTextEdit(true);
+        }
         selected = el;
         selectedEditable = !!tagIdOf(el);
         buildUi();
