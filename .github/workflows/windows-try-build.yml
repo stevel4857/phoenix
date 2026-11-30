@@ -71,7 +71,8 @@ jobs:
       - name: Install the desktop test driver
         shell: pwsh
         run: |
-          cargo install tauri-driver --version 0.1.5
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 install tauri-driver --version 0.1.5
           $edgeExe = @(
             "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
