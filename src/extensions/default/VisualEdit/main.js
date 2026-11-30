@@ -876,9 +876,13 @@ define(function (require, exports, module) {
                         resolve("");
                         return;
                     }
+                    const folder = marker.replace(/[\\/]\.visual-edit-e2e$/, "");
                     const line = String(data || "").split(/\r?\n/)[0].trim();
-                    const folder = marker.replace(/\/\.visual-edit-e2e$/, "");
-                    resolve(line || (folder + "/incoming.png"));
+                    if (line && line.charAt(0) === "/" && VisualEditSource.isImageFileName(line)) {
+                        resolve(line);
+                        return;
+                    }
+                    resolve(folder + "/incoming.png");
                 });
             }).then(function (found) {
                 return found || next();
@@ -893,15 +897,7 @@ define(function (require, exports, module) {
      * @return {Promise<{ok: boolean, url: string}>}
      */
     function installImageFromPath(filePath, target) {
-        let readable = filePath;
-        if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
-            try {
-                readable = Phoenix.VFS.getTauriVirtualPath(filePath);
-            } catch (err) {
-                readable = filePath;
-            }
-        }
-        return readBinary(readable).then(function (bytes) {
+        return readBinary(virtualPathFor(filePath)).then(function (bytes) {
             const name = String(filePath).replace(/\\/g, "/").split("/").pop();
             return installImage(target, name, bytes);
         }).catch(function (err) {
