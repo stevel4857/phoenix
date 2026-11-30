@@ -36,7 +36,7 @@ if (main.indexOf("download_fork_setup,") === -1) {
     }
     const insertAt = at + handler.length;
     main = main.slice(0, insertAt) +
-        "\n            download_fork_text, download_fork_setup, launch_fork_setup, check_fork_asset," +
+        "\n            download_fork_text, download_fork_setup, launch_fork_setup, check_fork_asset, fork_temp_dir," +
         main.slice(insertAt);
 }
 fs.writeFileSync(mainPath, main);

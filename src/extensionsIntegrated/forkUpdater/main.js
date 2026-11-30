@@ -232,27 +232,11 @@ define(function (require, exports, module) {
     }
 
     /**
+     * The shell command uses the same temp folder it will accept for the setup file.
      * @return {Promise<string>}
      */
     function desktopTempDir() {
-        const pathApi = window.__TAURI__ && window.__TAURI__.path;
-        const readers = pathApi ? [pathApi.tempDir, pathApi.cacheDir, pathApi.appLocalDataDir] : [];
-        function next(index) {
-            if (index >= readers.length || !readers[index]) {
-                return Promise.reject(new Error("download"));
-            }
-            return Promise.resolve().then(function () {
-                return readers[index].call(pathApi);
-            }).then(function (dir) {
-                if (!dir) {
-                    return next(index + 1);
-                }
-                return dir;
-            }, function () {
-                return next(index + 1);
-            });
-        }
-        return next(0);
+        return tauriInvoke("fork_temp_dir", {});
     }
 
     /**

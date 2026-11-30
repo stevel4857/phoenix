@@ -198,6 +198,14 @@ async fn download_fork_setup(window: tauri::Window, url: String, dest: String) -
 }
 
 #[tauri::command]
+fn fork_temp_dir() -> Result<String, String> {
+    std::env::temp_dir()
+        .to_str()
+        .map(|value| value.to_string())
+        .ok_or_else(|| "download".to_string())
+}
+
+#[tauri::command]
 fn launch_fork_setup(path: String) -> Result<(), String> {
     if !fork_setup_path_ok(&path) || !std::path::Path::new(&path).is_file() {
         return Err("launch".to_string());
