@@ -799,6 +799,60 @@ define(function (require, exports, module) {
     }
 
     /**
+     * @return {Promise<Array.<string>>}
+     */
+    function commandLineArgs() {
+        if (!window.Phoenix || !Phoenix.app || !Phoenix.app.getCommandLineArgs) {
+            return Promise.resolve([]);
+        }
+        return Phoenix.app.getCommandLineArgs().then(function (cli) {
+            return (cli && cli.args) || [];
+        }, function () {
+            return [];
+        });
+    }
+
+    /**
+     * The desktop test passes a picture path so Replace image can run without
+     * the Windows file window, which the test cannot click.
+     * @param {Array.<string>} args
+     * @return {string}
+     */
+    function e2eImageArg(args) {
+        const prefix = "--visual-edit-e2e-image=";
+        for (let i = 0; i < args.length; i++) {
+            const arg = String(args[i] || "");
+            if (arg.indexOf(prefix) === 0) {
+                return arg.slice(prefix.length);
+            }
+        }
+        return "";
+    }
+
+    /**
+     * @param {string} filePath
+     * @param {Object} target
+     * @return {Promise<{ok: boolean, url: string}>}
+     */
+    function installImageFromPath(filePath, target) {
+        let readable = filePath;
+        if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
+            try {
+                readable = Phoenix.VFS.getTauriVirtualPath(filePath);
+            } catch (err) {
+                readable = filePath;
+            }
+        }
+        return readBinary(readable).then(function (bytes) {
+            const name = String(filePath).replace(/\\/g, "/").split("/").pop();
+            return installImage(target, name, bytes);
+        }).catch(function (err) {
+            console.error("Visual Edit could not read the image", err);
+            return { ok: false, url: "" };
+        });
+    }
+
+    /**
      * Native file dialog in the desktop app.
      * @param {Object} info
      * @return {Promise<{ok: boolean, url: string}>}
@@ -811,6 +865,20 @@ define(function (require, exports, module) {
         if (!(window.Phoenix && Phoenix.isNativeApp)) {
             return Promise.resolve({ ok: false, url: "", needsFileInput: true });
         }
+        return commandLineArgs().then(function (args) {
+            const e2eImage = e2eImageArg(args);
+            if (e2eImage) {
+                return installImageFromPath(e2eImage, target);
+            }
+            return openImageDialog(target);
+        });
+    }
+
+    /**
+     * @param {Object} target
+     * @return {Promise<{ok: boolean, url: string}>}
+     */
+    function openImageDialog(target) {
         const root = ProjectManager.getProjectRoot();
         const initial = root && root.fullPath ? root.fullPath : "";
         return new Promise(function (resolve) {

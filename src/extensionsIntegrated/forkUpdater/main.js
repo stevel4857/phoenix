@@ -213,7 +213,25 @@ define(function (require, exports, module) {
     }
 
     /**
+     * @return {Promise<boolean>}
+     */
+    function launchedForDesktopTest() {
+        if (!window.Phoenix || !Phoenix.app || !Phoenix.app.getCommandLineArgs) {
+            return Promise.resolve(false);
+        }
+        return Phoenix.app.getCommandLineArgs().then(function (cli) {
+            const args = (cli && cli.args) || [];
+            return args.some(function (arg) {
+                return String(arg || "").indexOf("--visual-edit-e2e") === 0;
+            });
+        }, function () {
+            return false;
+        });
+    }
+
+    /**
      * Start the fork update check. Official Phoenix updates must already be skipped.
+     * A desktop test launch waits for Check for Updates so it can supply a fake release first.
      */
     function start() {
         if (started || brackets.platform !== "win" || !window.__TAURI__) {
@@ -227,10 +245,15 @@ define(function (require, exports, module) {
         if (helpMenu) {
             helpMenu.addMenuItem(Commands.HELP_CHECK_UPDATES, "", Menus.AFTER, Commands.HELP_GET_INVOLVED);
         }
-        check(false);
-        window.setInterval(function () {
+        launchedForDesktopTest().then(function (desktopTest) {
+            if (desktopTest) {
+                return;
+            }
             check(false);
-        }, DAY_MS);
+            window.setInterval(function () {
+                check(false);
+            }, DAY_MS);
+        });
     }
 
     exports.shouldReplaceOfficialUpdater = shouldReplaceOfficialUpdater;

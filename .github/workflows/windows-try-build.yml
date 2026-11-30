@@ -17,6 +17,8 @@ on:
       - src/utils/ForkUpdateCheck.js
       - src/fork-build.json
       - scripts/setup-dev.js
+      - scripts/windows-visual-edit-e2e.js
+      - test/fixtures/visual-edit-desktop/**
 
 jobs:
   windows-installer:
@@ -65,6 +67,27 @@ jobs:
         run: |
           npm ci
           npm run releaseDistBundle
+
+      - name: Test Visual Edit in the desktop app
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem phoenix-desktop\src-tauri\target\release\*.exe |
+            Where-Object { $_.Name -notmatch 'phnode|setup' } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          if (-not $exe) { throw "Phoenix executable was not found" }
+          Write-Host "Testing $($exe.FullName)"
+          $env:PHOENIX_E2E_EXE = $exe.FullName
+          $env:PHOENIX_E2E_SHOTS = Join-Path (Get-Location) "phoenix\test-results\visual-edit-desktop"
+          node phoenix/scripts/windows-visual-edit-e2e.js
+
+      - name: Save Visual Edit screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-edit-desktop-screenshots
+          if-no-files-found: ignore
+          path: phoenix/test-results/visual-edit-desktop/**
 
       - name: Upload the installer
         uses: actions/upload-artifact@v4

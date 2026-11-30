@@ -97,7 +97,7 @@ When a newer build is on GitHub, Phoenix shows **A new version of Phoenix is rea
 2. If Windows SmartScreen warns, choose **More info**, then **Run anyway**.
 3. Choose **Later** if you want to keep working. Phoenix asks again the next time you open it.
 
-These updates come from this fork's GitHub Releases. The official Phoenix update check is turned off in these builds, so Phoenix does not replace this copy with the public Phoenix app.
+These updates come from this fork's GitHub Releases. The official Phoenix update check is turned off in these builds, so Phoenix does not replace this copy with the public Phoenix app. A new setup is published only after the automatic Windows test passes.
 
 The list of builds is here:
 
