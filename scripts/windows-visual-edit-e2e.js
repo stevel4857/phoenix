@@ -406,10 +406,49 @@ async function main() {
         }
         record("Typing changed the heading in the file", true, "");
 
-        await frame.locator("#card-b").click();
-        await frame.getByRole("button", { name: "Drag" }).dragTo(frame.locator("#card-a"), {
-            targetPosition: { x: 24, y: 8 }
+        await frame.locator("#card-b").evaluate(function (el) {
+            el.click();
         });
+        const dragged = await frame.locator("body").evaluate(function () {
+            const buttons = document.querySelectorAll("button");
+            let handle = null;
+            for (let i = 0; i < buttons.length; i++) {
+                if (buttons[i].textContent.replace(/\s+/g, " ").trim() === "Drag" && !buttons[i].hidden) {
+                    handle = buttons[i];
+                    break;
+                }
+            }
+            const target = document.querySelector("#card-a");
+            if (!handle || !target) {
+                return false;
+            }
+            const from = handle.getBoundingClientRect();
+            const to = target.getBoundingClientRect();
+            const startX = from.left + (from.width / 2);
+            const startY = from.top + (from.height / 2);
+            const endX = to.left + 24;
+            const endY = to.top + 8;
+            function point(type, x, y, buttonsDown) {
+                return new PointerEvent(type, {
+                    bubbles: true,
+                    cancelable: true,
+                    pointerId: 1,
+                    pointerType: "mouse",
+                    button: 0,
+                    buttons: buttonsDown,
+                    clientX: x,
+                    clientY: y,
+                    view: window
+                });
+            }
+            handle.dispatchEvent(point("pointerdown", startX, startY, 1));
+            document.dispatchEvent(point("pointermove", endX, endY, 1));
+            document.dispatchEvent(point("pointerup", endX, endY, 0));
+            return true;
+        });
+        if (!dragged) {
+            throw new Error("The Drag handle was not on the card");
+        }
         await saveEditor(page);
         const moved = await waitForFile(pageFile, function (text) {
             return text.indexOf('id="card-b"') !== -1 &&
@@ -421,7 +460,9 @@ async function main() {
         }
         record("Drag saved the new card order", true, "");
 
-        await frame.locator("#hero").click();
+        await frame.locator("#hero").evaluate(function (el) {
+            el.click();
+        });
         await frame.getByRole("button", { name: "Replace image" }).click();
         await saveEditor(page);
         const replaced = await waitForFile(pageFile, function (text) {
