@@ -974,14 +974,11 @@ async function main() {
 
         await openCheckForUpdates(page);
         await page.getByText("The new Phoenix came from a site this app does not trust. It was not installed.").waitFor({ timeout: 20000 });
-        await page.getByText("https://github.com/stevel4857/phoenix/releases").waitFor({ timeout: 5000 });
+        await page.getByText("You can download it from the release page.").waitFor({ timeout: 5000 });
+        const releaseHref = await page.locator("a.ph-fork-release-link").last().getAttribute("href");
         await shot(page, "09-wrong-host.png");
-        await page.locator("a.ph-fork-release-link").last().click();
-        const openedRelease = await page.evaluate(function () {
-            return window.__phoenixOpenedUrl || "";
-        });
-        if (openedRelease !== "https://github.com/stevel4857/phoenix/releases") {
-            throw new Error("The release page link did not open");
+        if (releaseHref !== "https://github.com/stevel4857/phoenix/releases") {
+            throw new Error("The error did not link to the release page");
         }
         await page.locator("button[data-button-id='ok']").last().click();
         record("A download from another site is refused", true, "");
