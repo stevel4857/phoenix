@@ -217,7 +217,7 @@ define(function (require, exports, module) {
     // to restore and pulling focus into the editor would take it off whatever asked
     // for the selection. The page flags the report of such a selection as requested.
     function _focusEditorIfNeeded(editor, tagName, contentEditable, keepFocus) {
-        if (WorkspaceManager.isInDesignMode() || keepFocus) {
+        if (WorkspaceManager.isInDesignMode() || keepFocus || window.__visualEditHoldFocus) {
             return;
         }
         const focusShouldBeInLivePreview = ['INPUT', 'TEXTAREA'].includes(tagName) || contentEditable;
@@ -278,7 +278,8 @@ define(function (require, exports, module) {
             activeEditorPath = activeEditor ? activeEditor.document.file.fullPath : null,
             activeFullEditorPath = activeFullEditor ? activeFullEditor.document.file.fullPath : null;
         if(!liveDocPath){
-            if (activeEditor && !WorkspaceManager.isInDesignMode() && !keepFocus) {
+            if (activeEditor && !WorkspaceManager.isInDesignMode() && !keepFocus &&
+                    !window.__visualEditHoldFocus) {
                 activeEditor.focus(); // restore focus from live preview
             }
             return;

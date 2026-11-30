@@ -71,7 +71,8 @@ define(function (require, exports, module) {
                 drag: Strings.VISUAL_EDIT_DRAG,
                 dragTitle: Strings.VISUAL_EDIT_DRAG_TITLE,
                 replaceImage: Strings.VISUAL_EDIT_REPLACE_IMAGE,
-                altText: Strings.VISUAL_EDIT_ALT
+                altText: Strings.VISUAL_EDIT_ALT,
+                hint: Strings.VISUAL_EDIT_HINT
             },
             nativeDialog: !!(window.Phoenix && Phoenix.isNativeApp)
         };
@@ -103,8 +104,26 @@ define(function (require, exports, module) {
      * @param {KeyboardEvent} event
      * @return {boolean}
      */
+    function reclaimPreviewFocus() {
+        focusPreviewFrame();
+        window.setTimeout(focusPreviewFrame, 0);
+        window.setTimeout(focusPreviewFrame, 40);
+        window.setTimeout(focusPreviewFrame, 120);
+    }
+
+    /**
+     * A real key that lands in the code editor is sent into the preview text
+     * instead of changing the source by accident.
+     * @param {KeyboardEvent} event
+     * @return {boolean}
+     */
     function previewKeyHook(event) {
         if (!previewFocusHold) {
+            return false;
+        }
+        const typingKey = event.key === "Enter" || event.key === "Escape" ||
+            event.key === "Backspace" || (event.key && event.key.length === 1);
+        if (!typingKey || event.ctrlKey || event.metaKey || event.altKey) {
             return false;
         }
         const target = event.target;
@@ -114,6 +133,7 @@ define(function (require, exports, module) {
         }
         event.preventDefault();
         event.stopPropagation();
+        LiveDevProtocol.triggerLPFn("visualEdit.key", { key: event.key });
         focusPreviewFrame();
         return true;
     }
@@ -122,11 +142,16 @@ define(function (require, exports, module) {
      * @param {{release: boolean}=} info
      * @return {{ok: boolean}}
      */
-    function onFocusPreview(info) {
-        previewFocusHold = !(info && info.release);
+    function holdPreviewForTyping(hold) {
+        previewFocusHold = !!hold;
+        window.__visualEditHoldFocus = previewFocusHold;
         if (previewFocusHold) {
-            focusPreviewFrame();
+            reclaimPreviewFocus();
         }
+    }
+
+    function onFocusPreview(info) {
+        holdPreviewForTyping(!(info && info.release));
         return { ok: true };
     }
 
@@ -232,7 +257,7 @@ define(function (require, exports, module) {
             if (editor && editor.document.file.fullPath === path) {
                 editor.setCursorPos(located.range.from.line, located.range.from.ch, true);
                 if (previewFocusHold) {
-                    focusPreviewFrame();
+                    reclaimPreviewFocus();
                 }
             }
         }
@@ -261,6 +286,9 @@ define(function (require, exports, module) {
     function onSelect(info) {
         if (!info || !info.tagId) {
             return { ok: false };
+        }
+        if (info.typing) {
+            holdPreviewForTyping(true);
         }
         VisualEditSession.noteSelection(info);
         revealTag(info.tagId);

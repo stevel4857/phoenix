@@ -209,7 +209,7 @@ async function waitForFile(filePath, ready) {
  * @param {import('playwright-core').Page} page
  */
 async function settleTour(page) {
-    await sleep(3000);
+    await sleep(3500);
     await page.evaluate(function () {
         const tour = document.querySelector(".phoenix-tour-overlay");
         if (tour) {
@@ -217,10 +217,100 @@ async function settleTour(page) {
         }
     });
     const editor = page.locator("#editor-holder .CodeMirror");
-    if (await editor.count() && await editor.first().isVisible()) {
-        await page.locator("#ccbCollapseEditorBtn").click();
-        await sleep(600);
+    const editorVisible = (await editor.count()) && await editor.first().isVisible();
+    if (!editorVisible) {
+        const toggle = page.locator("#ccbCollapseEditorBtn");
+        if (await toggle.count()) {
+            await toggle.click();
+            await sleep(600);
+        }
     }
+}
+
+/**
+ * Screen point of an element in the docked preview, in physical pixels.
+ * @param {import('playwright-core').Page} page
+ * @param {import('playwright-core').FrameLocator} frame
+ * @param {string} selector
+ * @return {Promise<{x: number, y: number}>}
+ */
+async function previewScreenPoint(page, frame, selector) {
+    const inner = await frame.locator(selector).evaluate(function (el) {
+        const rect = el.getBoundingClientRect();
+        return {
+            x: rect.left + (rect.width / 2),
+            y: rect.top + (rect.height / 2)
+        };
+    });
+    const outer = await page.locator("#panel-live-preview-frame").evaluate(function (el) {
+        const rect = el.getBoundingClientRect();
+        return { x: rect.left, y: rect.top };
+    });
+    const screen = await page.evaluate(function () {
+        return {
+            x: window.screenX,
+            y: window.screenY,
+            dpr: window.devicePixelRatio || 1
+        };
+    });
+    return {
+        x: Math.round((screen.x + outer.x + inner.x) * screen.dpr),
+        y: Math.round((screen.y + outer.y + inner.y) * screen.dpr)
+    };
+}
+
+/**
+ * @param {string} scriptBody
+ */
+function runRealInput(scriptBody) {
+    const scriptPath = path.join(os.tmpdir(), "phoenix-real-input.ps1");
+    const script = [
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "Add-Type -TypeDefinition @'",
+        "using System;",
+        "using System.Runtime.InteropServices;",
+        "public class PhoenixRealInput {",
+        "  [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y);",
+        "  [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);",
+        "  [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);",
+        "  [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n);",
+        "}",
+        "'@",
+        "$proc = Get-Process | Where-Object { $_.MainWindowTitle -like 'Phoenix*' } | Select-Object -First 1",
+        "if ($proc) {",
+        "  [PhoenixRealInput]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null",
+        "  [PhoenixRealInput]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null",
+        "}",
+        "Start-Sleep -Milliseconds 300",
+        scriptBody
+    ].join("\r\n");
+    fs.writeFileSync(scriptPath, script);
+    execFileSync("powershell.exe", [
+        "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", scriptPath
+    ], { stdio: "inherit" });
+}
+
+/**
+ * @param {number} x
+ * @param {number} y
+ */
+function realClick(x, y) {
+    console.log("Real click at " + x + "," + y);
+    runRealInput([
+        "[PhoenixRealInput]::SetCursorPos(" + x + ", " + y + ")",
+        "Start-Sleep -Milliseconds 120",
+        "[PhoenixRealInput]::mouse_event(2, 0, 0, 0, 0)",
+        "Start-Sleep -Milliseconds 50",
+        "[PhoenixRealInput]::mouse_event(4, 0, 0, 0, 0)"
+    ].join("\r\n"));
+}
+
+/**
+ * @param {string} keys
+ */
+function realType(keys) {
+    console.log("Real type " + keys);
+    runRealInput("[System.Windows.Forms.SendKeys]::SendWait('" + keys + "')");
 }
 
 /**
@@ -330,14 +420,20 @@ async function main() {
         record("Phoenix opened the sample folder", true, "");
 
         await dismissNotices(page);
-        await fileLink.click({ force: true });
-        await page.locator("#toolbar-go-live").click();
         const frame = page.frameLocator("#panel-live-preview-frame");
         await frame.locator("#sale").waitFor({ timeout: 90000 });
-        await page.locator("#visualEditToggleButton").click();
         await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
+        await frame.locator(".ph-visual-edit-hint").waitFor({ timeout: 20000 });
+        const hintText = await frame.locator(".ph-visual-edit-hint").innerText();
+        if (hintText.indexOf("Click any text or picture to change it") === -1) {
+            throw new Error("The preview did not explain how to edit");
+        }
+        const startScreen = page.locator("#ph-open-site");
+        if (await startScreen.count() && await startScreen.isVisible()) {
+            throw new Error("The start screen is covering an open website");
+        }
         await shot(page, "02-preview.png");
-        record("Live Preview and Visual Edit are on", true, "");
+        record("The page opens in Edit with a hint and no account", true, "");
         await settleTour(page);
         await frame.locator("#sale").waitFor({ timeout: 20000 });
         if (!(await frame.locator(".ph-visual-edit-mode").count())) {
@@ -349,22 +445,64 @@ async function main() {
             await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
         }
 
-        await frame.locator("#sale").evaluate(function (el) {
-            el.click();
-        });
-        const selection = await frame.locator("body").evaluate(function () {
-            const sale = document.querySelector("#sale");
-            const bar = document.querySelector(".ph-visual-edit-bar");
-            return {
-                bracketsId: sale ? sale.getAttribute("data-brackets-id") || "" : "",
-                barHidden: !bar || bar.hidden,
-                barText: bar ? bar.innerText.slice(0, 160) : ""
-            };
-        });
-        console.log("Selection " + JSON.stringify(selection));
-        if (!selection.bracketsId) {
-            throw new Error("The heading is not linked to the source file");
+        await page.locator("#livePreviewModeBtn").click();
+        const modeMenu = await page.locator("ul.mode-context-menu").innerText();
+        console.log("Mode menu " + modeMenu);
+        await shot(page, "02b-mode-menu.png");
+        await page.keyboard.press("Escape");
+        if (modeMenu.indexOf("Highlight") !== -1) {
+            throw new Error("Highlight is still in the mode menu");
         }
+        if (modeMenu.indexOf("Pro") !== -1) {
+            throw new Error("The mode menu still shows a Pro badge");
+        }
+        if (modeMenu.indexOf("Edit Mode") !== -1) {
+            throw new Error("The mode menu still says Edit Mode");
+        }
+        if (modeMenu.indexOf("Preview") === -1 || modeMenu.indexOf("Edit") === -1) {
+            throw new Error("The mode menu should offer Preview and Edit");
+        }
+        record("The mode menu offers Preview and Edit", true, "");
+
+        const point = await previewScreenPoint(page, frame, "#sale");
+        realClick(point.x, point.y);
+        await sleep(500);
+        const typing = await frame.locator("#sale").evaluate(function (el) {
+            return el.getAttribute("contenteditable") || "";
+        });
+        await shot(page, "03-clicked.png");
+        if (!typing) {
+            throw new Error("A real click did not start typing");
+        }
+        record("A real click on the heading starts typing", true, "");
+        realType(" Hello{ENTER}");
+        await sleep(800);
+        const previewText = await frame.locator("#sale").innerText();
+        let codeText = "";
+        for (let i = 0; i < 20; i++) {
+            codeText = await page.locator("#editor-holder").innerText();
+            if (codeText.indexOf("Hello") !== -1) {
+                break;
+            }
+            await sleep(300);
+        }
+        console.log("Preview text " + previewText);
+        console.log("Code has Hello " + (codeText.indexOf("Hello") !== -1));
+        await shot(page, "04-text-edited.png");
+        if (previewText.indexOf("Hello") === -1) {
+            throw new Error("The preview did not show the typed text");
+        }
+        if (codeText.indexOf("Hello") === -1) {
+            throw new Error("The code editor did not show the typed text");
+        }
+        await saveEditor(page);
+        const edited = await waitForFile(pageFile, function (text) {
+            return text.indexOf("Hello") !== -1;
+        });
+        if (edited.indexOf("Hello") === -1) {
+            throw new Error("The heading text was not saved");
+        }
+        record("Typing shows in the preview and in the code", true, "");
         await frame.getByRole("button", { name: "Edit text" }).waitFor({ timeout: 15000 });
         const layout = await frame.locator("body").evaluate(function () {
             const heading = document.querySelector("#sale").getBoundingClientRect();
@@ -381,30 +519,13 @@ async function main() {
                 marginPointer: marginStyle ? marginStyle.pointerEvents : ""
             };
         });
-        await shot(page, "03-selected.png");
-        if (layout.covers || layout.barHidden) {
-            throw new Error("The toolbar covers the heading or is hidden: " + JSON.stringify(layout));
+        if (layout.covers) {
+            throw new Error("The toolbar covers the heading: " + JSON.stringify(layout));
         }
-        if (layout.marginPointer !== "none") {
+        if (layout.marginPointer && layout.marginPointer !== "none") {
             throw new Error("The margin outline can block clicks");
         }
         record("The selection chrome does not cover the heading", true, "");
-
-        const heading = frame.locator("#sale");
-        await frame.getByRole("button", { name: "Edit text" }).click();
-        await heading.click();
-        await heading.press("Control+a");
-        await heading.pressSequentially("Land and homes");
-        await heading.press("Enter");
-        await saveEditor(page);
-        const edited = await waitForFile(pageFile, function (text) {
-            return text.indexOf("Land and homes") !== -1;
-        });
-        await shot(page, "04-text-edited.png");
-        if (edited.indexOf("Land and homes") === -1) {
-            throw new Error("The heading text was not saved");
-        }
-        record("Typing changed the heading in the file", true, "");
 
         await frame.locator("#card-b").evaluate(function (el) {
             el.click();

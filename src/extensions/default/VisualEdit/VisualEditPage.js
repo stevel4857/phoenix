@@ -75,6 +75,7 @@
     let dropLine = null;
     let dropBox = null;
     let modeChip = null;
+    let hint = null;
     let deleteBtn = null;
     let duplicateBtn = null;
     let srcLabel = null;
@@ -149,6 +150,9 @@
             ".ph-visual-edit-mode{position:fixed;top:8px;right:8px;z-index:2147483002;background:#1a73e8;",
             "color:#fff;font:12px/1 ui-sans-serif,sans-serif;padding:6px 10px;border-radius:999px;",
             "pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.2);}",
+            ".ph-visual-edit-hint{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);",
+            "z-index:2147483004;background:#202124;color:#fff;font:14px/1.3 ui-sans-serif,sans-serif;",
+            "padding:10px 14px;border-radius:8px;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.25);}",
             ".ph-visual-edit-editing{caret-color:#1a73e8;cursor:text;outline:2px solid #1a73e8;",
             "outline-offset:1px;-webkit-user-select:text;user-select:text;}"
         ].join("");
@@ -249,6 +253,10 @@
         root.appendChild(dropLine);
         root.appendChild(dropBox);
         root.appendChild(modeChip);
+        hint = document.createElement("div");
+        hint.className = "ph-visual-edit-hint";
+        hint.hidden = true;
+        root.appendChild(hint);
         root.appendChild(bar);
         root.appendChild(fileInput);
         (document.body || document.documentElement).appendChild(root);
@@ -385,6 +393,9 @@
         dragBtn.title = textOf("dragTitle");
         replaceBtn.textContent = textOf("replaceImage");
         modeChip.textContent = textOf("mode");
+        if (hint) {
+            hint.textContent = textOf("hint");
+        }
         if (editing && editing.field) {
             editing.field.title = textOf("textHint");
         }
@@ -398,6 +409,7 @@
             buildUi();
             applyStrings();
             modeChip.hidden = false;
+            showHint();
             nativeDialog = !!(state && state.nativeDialog);
             disarmHighlight();
             document.addEventListener("click", onClick, true);
@@ -668,7 +680,7 @@
         filling = false;
     }
 
-    function showSelection(el, notify) {
+    function showSelection(el, notify, typing) {
         cancelTextEdit(true);
         selected = el;
         selectedEditable = !!tagIdOf(el);
@@ -680,7 +692,8 @@
                 tagId: tagIdOf(el),
                 tagName: el.tagName.toLowerCase(),
                 id: el.id || "",
-                className: classNameOf(el)
+                className: classNameOf(el),
+                typing: !!typing
             });
         }
     }
@@ -722,9 +735,46 @@
             clearSelection();
             return;
         }
-        showSelection(el, true);
-        if (event.detail >= 2 && canEditText(el) && tagIdOf(el)) {
+        hideHint();
+        if (editing) {
+            commitTextEdit();
+        }
+        const startTyping = !!(canEditText(el) && tagIdOf(el));
+        showSelection(el, true, startTyping);
+        if (startTyping) {
             beginTextEditFor(el, event.clientX, event.clientY);
+        }
+    }
+
+    /**
+     * The first time Edit is on, tell the person they can click the page.
+     */
+    function showHint() {
+        if (!hint) {
+            return;
+        }
+        try {
+            if (window.sessionStorage && sessionStorage.getItem("phVisualEditHint") === "1") {
+                hint.hidden = true;
+                return;
+            }
+        } catch (err) {
+            // The hint can still be shown for this page.
+        }
+        hint.textContent = textOf("hint");
+        hint.hidden = false;
+    }
+
+    function hideHint() {
+        if (hint) {
+            hint.hidden = true;
+        }
+        try {
+            if (window.sessionStorage) {
+                sessionStorage.setItem("phVisualEditHint", "1");
+            }
+        } catch (err) {
+            // Hiding the hint is enough for this page.
         }
     }
 
@@ -807,7 +857,7 @@
         if (!target) {
             return;
         }
-        showSelection(el, true);
+        showSelection(el, true, true);
         beginTextEdit(target.parent, target.textNode, x, y);
     }
 
@@ -1574,6 +1624,34 @@
         sendImageFile(file, info);
     }
 
+    /**
+     * A key that was typed into the code editor while the preview text is open.
+     * @param {{key: string}=} info
+     */
+    function applyForwardedKey(info) {
+        if (!editing || !editing.field || !info || !info.key) {
+            return;
+        }
+        const field = editing.field;
+        if (info.key === "Enter") {
+            commitTextEdit();
+            return;
+        }
+        if (info.key === "Escape") {
+            cancelTextEdit(true);
+            return;
+        }
+        if (info.key === "Backspace") {
+            const current = field.textContent || "";
+            field.textContent = current.slice(0, Math.max(0, current.length - 1));
+            return;
+        }
+        if (info.key.length !== 1) {
+            return;
+        }
+        field.textContent = (field.textContent || "") + info.key;
+    }
+
     function callEditor(name, payload) {
         if (!PhoenixComm || !PhoenixComm.execPhoenixFn) {
             return Promise.reject(new Error("visual edit channel missing"));
@@ -1589,6 +1667,9 @@
             if (result && result.tagId) {
                 reselect(result.tagId);
             }
+        });
+        PhoenixComm.registerLpFn("visualEdit.key", function (info) {
+            applyForwardedKey(info);
         });
         PhoenixComm.execPhoenixFn("visualEdit.getState", {}).then(function (state) {
             applyState(state || {});
