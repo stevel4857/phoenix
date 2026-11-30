@@ -813,35 +813,78 @@ define(function (require, exports, module) {
     }
 
     /**
+     * Windows paths need a virtual path. Paths that already start with a
+     * slash are virtual paths from the open project.
+     * @param {string} filePath
+     * @return {string}
+     */
+    function virtualPathFor(filePath) {
+        const value = String(filePath || "");
+        if (!value || value.charAt(0) === "/") {
+            return value;
+        }
+        if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
+            try {
+                return Phoenix.VFS.getTauriVirtualPath(value);
+            } catch (err) {
+                return value;
+            }
+        }
+        return value;
+    }
+
+    /**
+     * Places the desktop test may have left the marker file.
+     * @param {Array.<string>} args
+     * @return {Array.<string>}
+     */
+    function e2eMarkerPaths(args) {
+        const paths = [];
+        const list = args || [];
+        for (let i = 0; i < list.length; i++) {
+            const folder = String(list[i] || "").replace(/[\\/]+$/, "");
+            if (!folder || /\.exe$/i.test(folder)) {
+                continue;
+            }
+            paths.push(folder + "/.visual-edit-e2e");
+        }
+        const root = ProjectManager.getProjectRoot();
+        if (root && root.fullPath) {
+            paths.push(String(root.fullPath).replace(/[\\/]+$/, "") + "/.visual-edit-e2e");
+        }
+        return paths;
+    }
+
+    /**
      * The desktop test leaves a marker in the opened folder so Replace image
      * can use a known picture without the Windows file window.
      * @param {Array.<string>} args
      * @return {Promise<string>}
      */
     function e2eImageArg(args) {
-        if (!args || args.length < 2) {
-            return Promise.resolve("");
-        }
-        const folder = String(args[1] || "").replace(/[\\/]+$/, "");
-        const marker = folder + "/.visual-edit-e2e";
-        let readable = marker;
-        if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
-            try {
-                readable = Phoenix.VFS.getTauriVirtualPath(marker);
-            } catch (err) {
-                readable = marker;
+        const markers = e2eMarkerPaths(args);
+        let index = 0;
+        function next() {
+            if (index >= markers.length) {
+                return Promise.resolve("");
             }
-        }
-        return new Promise(function (resolve) {
-            Phoenix.VFS.fs.readFile(readable, "utf8", function (err, data) {
-                if (err || !data) {
-                    resolve("");
-                    return;
-                }
-                const line = String(data).split(/\r?\n/)[0].trim();
-                resolve(line || (folder + "/incoming.png"));
+            const marker = markers[index];
+            index++;
+            return new Promise(function (resolve) {
+                Phoenix.VFS.fs.readFile(virtualPathFor(marker), "utf8", function (err, data) {
+                    if (err) {
+                        resolve("");
+                        return;
+                    }
+                    const line = String(data || "").split(/\r?\n/)[0].trim();
+                    const folder = marker.replace(/\/\.visual-edit-e2e$/, "");
+                    resolve(line || (folder + "/incoming.png"));
+                });
+            }).then(function (found) {
+                return found || next();
             });
-        });
+        }
+        return next();
     }
 
     /**

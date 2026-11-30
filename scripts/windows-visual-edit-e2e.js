@@ -106,7 +106,8 @@ async function main() {
         throw new Error("Set PHOENIX_E2E_EXE to the built Phoenix program");
     }
     fs.mkdirSync(shotDir, { recursive: true });
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), "phoenix-visual-edit-"));
+    let work = fs.mkdtempSync(path.join(os.tmpdir(), "phoenix-visual-edit-"));
+    work = fs.realpathSync(work);
     fs.cpSync(fixtureSource, work, { recursive: true });
     const pageFile = path.join(work, "index.html");
     const imageFile = path.join(work, "incoming.png");
@@ -125,10 +126,18 @@ async function main() {
                 browserName: "wry",
                 "tauri:options": {
                     application: exePath,
-                    args: [work]
+                    args: [work],
+                    // tauri-driver 0.1.5 turns a missing value into null, and Edge
+                    // rejects that. An empty object is a valid WebView2 option.
+                    webviewOptions: {}
                 }
             })
             .build();
+        try {
+            await driver.manage().window().setRect({ x: 0, y: 0, width: 1440, height: 900 });
+        } catch (err) {
+            console.log("Window size was left at the default");
+        }
         await driver.wait(until.elementLocated(By.css("#project-files-container")), 90000);
         await dismissNotices(driver);
         await sleep(1000);
@@ -246,6 +255,17 @@ async function main() {
         }
         record("Alt text was saved", true, "");
 
+        const helpShown = await driver.executeScript(function () {
+            const item = document.querySelector("#help-menu");
+            if (!item) {
+                return false;
+            }
+            return getComputedStyle(item).display !== "none";
+        });
+        if (!helpShown) {
+            await driver.findElement(By.css("#hamburger-menu .hamburger-toggle")).click();
+            await sleep(300);
+        }
         await driver.executeScript(function () {
             const original = window.fetch;
             window.fetch = function (url, options) {
@@ -273,6 +293,12 @@ async function main() {
         await driver.findElement(By.xpath("//button[normalize-space()='Later']")).click();
         record("A newer build shows the update notice", true, "");
         exitCode = 0;
+    } catch (err) {
+        console.error(err);
+        record("Desktop test", false, err && err.message ? err.message : String(err));
+        if (driver) {
+            await shot(driver, "99-failed.png").catch(function () {});
+        }
     } finally {
         writeSummary(exitCode);
         if (driver) {

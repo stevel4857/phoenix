@@ -17,6 +17,7 @@ define(function (require, exports, module) {
     const Dialogs = require("widgets/Dialogs");
     const ForkUpdateCheck = require("utils/ForkUpdateCheck");
     const Menus = require("command/Menus");
+    const ProjectManager = require("project/ProjectManager");
     const Strings = require("strings");
 
     const RELEASES_URL = "https://api.github.com/repos/stevel4857/phoenix/releases?per_page=20";
@@ -213,6 +214,64 @@ define(function (require, exports, module) {
     }
 
     /**
+     * @param {string} filePath
+     * @return {string}
+     */
+    function virtualPathFor(filePath) {
+        const value = String(filePath || "");
+        if (!value || value.charAt(0) === "/") {
+            return value;
+        }
+        if (window.Phoenix && Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
+            try {
+                return Phoenix.VFS.getTauriVirtualPath(value);
+            } catch (err) {
+                return value;
+            }
+        }
+        return value;
+    }
+
+    /**
+     * @param {Array.<string>} args
+     * @return {Array.<string>}
+     */
+    function markerPaths(args) {
+        const paths = [];
+        const list = args || [];
+        for (let i = 0; i < list.length; i++) {
+            const folder = String(list[i] || "").replace(/[\\/]+$/, "");
+            if (!folder || /\.exe$/i.test(folder)) {
+                continue;
+            }
+            paths.push(folder + "/.visual-edit-e2e");
+        }
+        const root = ProjectManager.getProjectRoot();
+        if (root && root.fullPath) {
+            paths.push(String(root.fullPath).replace(/[\\/]+$/, "") + "/.visual-edit-e2e");
+        }
+        return paths;
+    }
+
+    /**
+     * @param {Array.<string>} paths
+     * @param {number} index
+     * @return {Promise<boolean>}
+     */
+    function markerExists(paths, index) {
+        if (!window.Phoenix || !Phoenix.VFS || index >= paths.length) {
+            return Promise.resolve(false);
+        }
+        return new Promise(function (resolve) {
+            Phoenix.VFS.fs.stat(virtualPathFor(paths[index]), function (err) {
+                resolve(!err);
+            });
+        }).then(function (found) {
+            return found || markerExists(paths, index + 1);
+        });
+    }
+
+    /**
      * @return {Promise<boolean>}
      */
     function launchedForDesktopTest() {
@@ -221,26 +280,9 @@ define(function (require, exports, module) {
         }
         return Phoenix.app.getCommandLineArgs().then(function (cli) {
             const args = (cli && cli.args) || [];
-            if (!args || args.length < 2) {
-                return false;
-            }
-            const folder = String(args[1] || "").replace(/[\\/]+$/, "");
-            const marker = folder + "/.visual-edit-e2e";
-            let readable = marker;
-            if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
-                try {
-                    readable = Phoenix.VFS.getTauriVirtualPath(marker);
-                } catch (err) {
-                    readable = marker;
-                }
-            }
-            return new Promise(function (resolve) {
-                Phoenix.VFS.fs.stat(readable, function (err) {
-                    resolve(!err);
-                });
-            });
+            return markerExists(markerPaths(args), 0);
         }, function () {
-            return false;
+            return markerExists(markerPaths([]), 0);
         });
     }
 
