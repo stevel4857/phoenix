@@ -926,7 +926,8 @@ const minifyableExtensions = ["CloseOthers", "CodeFolding", "DebugCommands", "Gi
 const nonMinifyExtensions = ["CSSAtRuleCodeHints", "CSSCodeHints",
     "CSSPseudoSelectorHints", "DarkTheme", "DocCommentHints", "HandlebarsSupport", "HTMLCodeHints",
     "HtmlEntityCodeHints", "InlineColorEditor", "InlineTimingFunctionEditor", "JavaScriptQuickEdit",
-    "JSLint", "LightTheme", "MDNDocs", "Phoenix-prettier", "PrefsCodeHints", "SVGCodeHints", "UrlCodeHints"
+    "JSLint", "LightTheme", "MDNDocs", "Phoenix-prettier", "PrefsCodeHints", "SVGCodeHints", "UrlCodeHints",
+    "VisualEdit"
 ];
 async function makeConcatExtensions() {
     let content = JSON.parse(fs.readFileSync(`src/extensions/default/DefaultExtensions.json`,

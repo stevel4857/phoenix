@@ -44,7 +44,8 @@ define(function (require, exports, module) {
         NativeApp           = require("utils/NativeApp"),
         BootGreetings       = require("utils/BootGreetings"),
         SystemConfigOverride = require("utils/SystemConfigOverride"),
-        PreferencesManager  = require("preferences/PreferencesManager");
+        PreferencesManager  = require("preferences/PreferencesManager"),
+        ForkUpdater = require("extensionsIntegrated/forkUpdater/main");
 
     // Reserve a slot in the boot-greeting coordinator so the tour can wait
     // until the updater has either shown its "What's New" dialog (auto or
@@ -537,7 +538,7 @@ define(function (require, exports, module) {
     }
 
     let updateInstalledDialogShown = false, updateFailedDialogShown = false;
-    AppInit.appReady(function () {
+    function bootTauriUpdater() {
         if(Phoenix.isTestWindow) {
             _unblockUpdaterGate();
             return;
@@ -661,5 +662,32 @@ define(function (require, exports, module) {
         }
         PreferencesManager.setViewState(KEY_LAST_UPDATE_CHECK_TIME, currentTime);
         checkForUpdates(true);
+    }
+
+    AppInit.appReady(function () {
+        if (Phoenix.isTestWindow) {
+            _unblockUpdaterGate();
+            return;
+        }
+        if (window.__ELECTRON__) {
+            _unblockUpdaterGate();
+            return;
+        }
+        if (!window.__TAURI__) {
+            _unblockUpdaterGate();
+            return;
+        }
+        ForkUpdater.shouldReplaceOfficialUpdater().then(function (replaceOfficial) {
+            if (replaceOfficial) {
+                _unblockUpdaterGate();
+                if (brackets.platform === "win") {
+                    ForkUpdater.start();
+                }
+                return;
+            }
+            bootTauriUpdater();
+        }, function () {
+            bootTauriUpdater();
+        });
     });
 });

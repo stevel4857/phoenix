@@ -1,0 +1,245 @@
+/* Toolbar control for the community Visual Edit mode. Page overlays live in the preview document. */
+
+#visualEditToggleButton {
+    color: var(--lp-toolbar-fg, #a0a0a0);
+}
+
+#visualEditToggleButton.selected {
+    color: #4aa3ff;
+}
+
+#visualEditToggleButton .visual-edit-icon,
+#visualEditAssistantButton .visual-edit-icon {
+    font-size: 13px;
+    line-height: 1;
+}
+
+#visualEditAssistantButton.selected {
+    color: #4aa3ff;
+}
+
+.visual-edit-assistant.forced-hidden {
+    display: none !important;
+}
+
+.visual-edit-assistant {
+    width: 300px;
+    flex: 0 0 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 10px;
+    background: #1b1d22;
+    color: #e8eaed;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12px;
+    min-height: 0;
+}
+
+.visual-edit-ai-head {
+    font-weight: 600;
+}
+
+.visual-edit-ai-log {
+    flex: 1 1 auto;
+    min-height: 72px;
+    max-height: 180px;
+    overflow: auto;
+    background: #111317;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+.visual-edit-ai-line {
+    margin: 0 0 6px;
+    line-height: 1.4;
+}
+
+.visual-edit-ai-line.is-error {
+    color: #ffb4a8;
+}
+
+.visual-edit-ai-scope {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.visual-edit-ai-request {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    min-height: 72px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    background: #111317;
+    color: #e8eaed;
+    padding: 6px;
+    font: inherit;
+}
+
+.visual-edit-ai-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.visual-edit-ai-send,
+.visual-edit-ai-settings-btn {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #2a2f38;
+    color: #e8eaed;
+    border-radius: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.visual-edit-ai-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.visual-edit-ai-settings[hidden] {
+    display: none !important;
+}
+
+.visual-edit-ai-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.visual-edit-ai-field input {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    background: #111317;
+    color: #e8eaed;
+    padding: 4px 6px;
+    font: inherit;
+}
+
+.visual-edit-ai-hint {
+    margin: 0;
+    color: #b8bdc7;
+    line-height: 1.4;
+}
+
+.visual-edit-setup-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.55);
+    padding: 24px;
+}
+
+.visual-edit-setup {
+    width: min(560px, 100%);
+    max-height: calc(100% - 48px);
+    overflow: auto;
+    box-sizing: border-box;
+    background: #1b1d22;
+    color: #e8eaed;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+}
+
+.visual-edit-setup-title {
+    margin: 0 0 6px;
+    font-size: 18px;
+}
+
+.visual-edit-setup-note {
+    margin: 0 0 12px;
+    color: #b8bdc7;
+    line-height: 1.4;
+}
+
+.visual-edit-setup-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.visual-edit-setup-choice {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #111317;
+    color: #e8eaed;
+    border-radius: 8px;
+    padding: 8px;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+}
+
+.visual-edit-setup-choice.is-selected {
+    border-color: #4aa3ff;
+    box-shadow: inset 0 0 0 1px #4aa3ff;
+}
+
+.visual-edit-setup-details {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.visual-edit-setup-input,
+.visual-edit-setup-select {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 4px;
+    background: #111317;
+    color: #e8eaed;
+    padding: 6px;
+    font: inherit;
+}
+
+.visual-edit-setup-input.forced-hidden,
+.visual-edit-setup-select.forced-hidden {
+    display: none !important;
+}
+
+.visual-edit-setup-status {
+    min-height: 1.2em;
+    margin: 8px 0;
+}
+
+.visual-edit-setup-status.is-ok {
+    color: #9ad7a8;
+}
+
+.visual-edit-setup-status.is-error {
+    color: #ffb4a8;
+}
+
+.visual-edit-setup-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.visual-edit-setup-test,
+.visual-edit-setup-save,
+.visual-edit-setup-skip {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #2a2f38;
+    color: #e8eaed;
+    border-radius: 4px;
+    padding: 6px 10px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.visual-edit-setup-save {
+    background: #1a73e8;
+    border-color: #1a73e8;
+}

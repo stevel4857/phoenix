@@ -66,6 +66,7 @@ define(function (require, exports, module) {
         StringUtils         = require("utils/StringUtils"),
         FileSystem          = require("filesystem/FileSystem"),
         DropdownButton     = require("widgets/DropdownButton"),
+        VisualEdit         = require("../../extensions/default/VisualEdit/main"),
         BrowserStaticServer  = require("./BrowserStaticServer"),
         NodeStaticServer  = require("./NodeStaticServer"),
         MarkdownSync  = require("./MarkdownSync"),
@@ -388,16 +389,150 @@ define(function (require, exports, module) {
     }
 
     function _initializeMode() {
-        const currentMode = LiveDevelopment.getCurrentMode();
-
-        // Pencil button lights up only when edit mode is active; preview /
-        // highlight modes leave it un-tinted. Click toggles between edit
-        // and preview. The chevron next to it opens the full mode dropdown.
-        if (currentMode === LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE) {
+        if (VisualEdit.isEnabled()) {
             $previewBtn.addClass('selected');
         } else {
             $previewBtn.removeClass('selected');
         }
+    }
+
+    /**
+     * Turn on this fork's Visual Edit. Highlight stays off, and the Pro edit
+     * mode is not used.
+     */
+    function _enableVisualEdit() {
+        if (LiveDevelopment.getCurrentMode() !== LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE) {
+            LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE);
+        }
+        if (!VisualEdit.isEnabled()) {
+            VisualEdit.setEnabled(true);
+        }
+        _initializeMode();
+    }
+
+    /**
+     * Leave Visual Edit and show the page only.
+     */
+    function _enablePreviewOnly() {
+        if (VisualEdit.isEnabled()) {
+            VisualEdit.setEnabled(false);
+        }
+        LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE);
+        _initializeMode();
+    }
+
+    /**
+     * The built in sample projects are not the person's website.
+     * @return {boolean}
+     */
+    function _isBundledSampleProject() {
+        const root = ProjectManager.getProjectRoot();
+        if (!root || !root.fullPath) {
+            return true;
+        }
+        const fullPath = root.fullPath;
+        return fullPath === ProjectManager.getWelcomeProjectPath() ||
+            fullPath === ProjectManager.getExploreProjectPath();
+    }
+
+    function _ensureOpenSiteScreen() {
+        if (document.getElementById("ph-open-site")) {
+            return;
+        }
+        const style = document.createElement("style");
+        style.textContent = "#ph-open-site{position:fixed;inset:0;z-index:2000;display:flex;" +
+            "align-items:center;justify-content:center;background:rgba(32,33,36,.45);}" +
+            "#ph-open-site[hidden]{display:none;}" +
+            "#ph-open-site .ph-open-site-card{background:#fff;color:#202124;border-radius:12px;" +
+            "padding:28px 32px;box-shadow:0 12px 40px rgba(0,0,0,.2);text-align:center;max-width:420px;}" +
+            "#ph-open-site p{margin:0 0 16px;font:16px/1.4 sans-serif;}" +
+            "#ph-open-site button{font:15px/1 sans-serif;padding:10px 16px;border:0;border-radius:8px;" +
+            "background:#1a73e8;color:#fff;cursor:pointer;}";
+        document.head.appendChild(style);
+        const screen = document.createElement("div");
+        screen.id = "ph-open-site";
+        screen.hidden = true;
+        const card = document.createElement("div");
+        card.className = "ph-open-site-card";
+        const help = document.createElement("p");
+        help.textContent = Strings.OPEN_WEBSITE_HELP;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.id = "ph-open-site-button";
+        button.textContent = Strings.OPEN_WEBSITE_FOLDER;
+        button.addEventListener("click", function () {
+            CommandManager.execute(Commands.FILE_OPEN_FOLDER);
+        });
+        card.appendChild(help);
+        card.appendChild(button);
+        screen.appendChild(card);
+        document.body.appendChild(screen);
+    }
+
+    /**
+     * @param {boolean} show
+     */
+    function _showOpenSiteScreen(show) {
+        _ensureOpenSiteScreen();
+        const screen = document.getElementById("ph-open-site");
+        if (screen) {
+            screen.hidden = !show;
+        }
+    }
+
+    /**
+     * @return {Promise<string>}
+     */
+    function _findHomePage() {
+        const root = ProjectManager.getProjectRoot();
+        if (!root || !root.fullPath) {
+            return Promise.resolve("");
+        }
+        return new Promise(function (resolve) {
+            FileSystem.getDirectoryForPath(root.fullPath).getContents(function (err, entries) {
+                if (err || !entries) {
+                    resolve("");
+                    return;
+                }
+                let fallback = "";
+                for (let i = 0; i < entries.length; i++) {
+                    const name = String(entries[i].name || "").toLowerCase();
+                    if (name === "index.html" || name === "index.htm") {
+                        resolve(entries[i].fullPath);
+                        return;
+                    }
+                    if (!fallback && (name.endsWith(".html") || name.endsWith(".htm")) &&
+                            entries[i].isFile) {
+                        fallback = entries[i].fullPath;
+                    }
+                }
+                resolve(fallback);
+            });
+        });
+    }
+
+    /**
+     * Open the home page, Live Preview, and Edit for a real website folder.
+     */
+    function _openWebsiteForEditing() {
+        if (_isBundledSampleProject()) {
+            _showOpenSiteScreen(true);
+            return;
+        }
+        _findHomePage().then(function (home) {
+            if (!home) {
+                _showOpenSiteScreen(true);
+                return;
+            }
+            _showOpenSiteScreen(false);
+            CommandManager.execute(Commands.CMD_ADD_TO_WORKINGSET_AND_OPEN, { fullPath: home });
+            _setPanelVisibility(true);
+            if (!LiveDevelopment.isActive()) {
+                LiveDevelopment.openLivePreview();
+            }
+            _enableVisualEdit();
+            _loadPreview(true);
+        });
     }
 
     function _showModeSelectionDropdown(event) {
@@ -405,7 +540,6 @@ define(function (require, exports, module) {
         const currentMode = LiveDevelopment.getCurrentMode();
         const items = [
             Strings.LIVE_PREVIEW_MODE_PREVIEW,
-            Strings.LIVE_PREVIEW_MODE_HIGHLIGHT,
             Strings.LIVE_PREVIEW_MODE_EDIT
         ];
 
@@ -425,18 +559,10 @@ define(function (require, exports, module) {
                 // using empty spaces to keep content aligned
                 return currentMode === LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE ?
                     `✓ ${item}` : `${'\u00A0'.repeat(4)}${item}`;
-            } else if (item === Strings.LIVE_PREVIEW_MODE_HIGHLIGHT) {
-                return currentMode === LiveDevelopment.CONSTANTS.LIVE_HIGHLIGHT_MODE ?
-                    `✓ ${item}` : `${'\u00A0'.repeat(4)}${item}`;
             } else if (item === Strings.LIVE_PREVIEW_MODE_EDIT) {
-                const checkmark = currentMode === LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE ?
+                const checkmark = VisualEdit.isEnabled() ?
                     "✓ " : `${'\u00A0'.repeat(4)}`;
-                const crownIcon = !isEditFeaturesActive ?
-                    ' <span style="color: #FBB03B; border: 1px solid #FBB03B; padding: 2px 4px; border-radius: 10px; font-size: 9px; margin-left: 12px;"><i class="fas fa-crown"></i> Pro</span>' : '';
-                return {
-                    html: `${checkmark}${item}${crownIcon}`,
-                    enabled: true
-                };
+                return `${checkmark}${item}`;
             } else if (item === Strings.LIVE_PREVIEW_EDIT_HIGHLIGHT_ON) {
                 const isHoverMode =
                     PreferencesManager.get(PREFERENCE_PROJECT_ELEMENT_HIGHLIGHT) === CONSTANTS.HIGHLIGHT_HOVER;
@@ -475,20 +601,11 @@ define(function (require, exports, module) {
         $(".mode-context-menu").css("max-height", "300px");
 
         // handle the option selection
-        $dropdown.on("select", function (e, item, index) {
-            if (index === 0) {
-                LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE);
-            } else if (index === 1) {
-                LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_HIGHLIGHT_MODE);
-            } else if (index === 2) {
-                if (!LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE)) {
-                    if(KernalModeTrust.ProDialogs) {
-                        KernalModeTrust.ProDialogs.showProUpsellDialog(
-                            KernalModeTrust.ProDialogs.UPSELL_TYPE_LIVE_EDIT);
-                    } else {
-                        Metrics.countEvent(Metrics.EVENT_TYPE.PRO, "proUpsellDlg", "fail");
-                    }
-                }
+        $dropdown.on("select", function (e, item) {
+            if (item === Strings.LIVE_PREVIEW_MODE_PREVIEW) {
+                _enablePreviewOnly();
+            } else if (item === Strings.LIVE_PREVIEW_MODE_EDIT) {
+                _enableVisualEdit();
             } else if (item === Strings.LIVE_DEV_AI_CHAT_SHOW) {
                 PreferencesManager.set(PREFERENCE_SHOW_ASK_AI, !PreferencesManager.get(PREFERENCE_SHOW_ASK_AI));
             } else if (item === Strings.LIVE_PREVIEW_EDIT_HIGHLIGHT_ON) {
@@ -828,25 +945,13 @@ define(function (require, exports, module) {
      * change lands.
      */
     function _handlePreviewBtnClick() {
-        const currentMode = LiveDevelopment.getCurrentMode();
-        // Metric: which direction the user is toggling so we can see
-        // how often the inline-edit affordance is actually used vs
-        // simply opened-then-closed.
         Metrics.countEvent(Metrics.EVENT_TYPE.LP_EDIT, "modeBtn",
-            currentMode === LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE
-                ? "toPrev" : "toEdit");
-        if (currentMode === LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE) {
-            LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE);
+            VisualEdit.isEnabled() ? "toPrev" : "toEdit");
+        if (VisualEdit.isEnabled()) {
+            _enablePreviewOnly();
             return;
         }
-        if (!LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE)) {
-            if (KernalModeTrust.ProDialogs) {
-                KernalModeTrust.ProDialogs.showProUpsellDialog(
-                    KernalModeTrust.ProDialogs.UPSELL_TYPE_LIVE_EDIT);
-            } else {
-                Metrics.countEvent(Metrics.EVENT_TYPE.PRO, "proUpsellDlg", "fail");
-            }
-        }
+        _enableVisualEdit();
     }
 
     async function _createExtensionPanel() {
@@ -1246,8 +1351,8 @@ define(function (require, exports, module) {
             // Pro users: auto-switch to edit mode on regular projects
             LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_EDIT_MODE);
         } else {
-            // Non-pro users on regular projects: keep current mode (no change)
-            LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_HIGHLIGHT_MODE);
+            // Highlight stays available in code, and it stays off unless chosen elsewhere.
+            LiveDevelopment.setMode(LiveDevelopment.CONSTANTS.LIVE_PREVIEW_MODE);
         }
     }
 
@@ -1320,9 +1425,11 @@ define(function (require, exports, module) {
             }
         }
         if(!panel.isVisible()){
+            _openWebsiteForEditing();
             return;
         }
         _loadPreview(true);
+        _openWebsiteForEditing();
     }
 
     function _startupFilesLoaded() {
@@ -1343,6 +1450,7 @@ define(function (require, exports, module) {
                 _setPanelVisibility(true);
                 _loadPreview(true, true);
             }
+            _openWebsiteForEditing();
         }
     }
 

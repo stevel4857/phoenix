@@ -47,6 +47,9 @@ define(function (require, exports, module) {
         DocumentObserver      = require("text!LiveDevelopment/BrowserScripts/DocumentObserver.js"),
         LanguageManager     = require("language/LanguageManager"),
         RemoteFunctions       = require("text!LiveDevelopment/BrowserScripts/RemoteFunctions.js"),
+        // Community Visual Edit overlay. Inactive until that extension turns it on.
+        // This is not the entitlement-gated live edit mode.
+        VisualEditPageScript  = require("text!extensions/default/VisualEdit/VisualEditPage.js"),
         EditorManager         = require("editor/EditorManager"),
         LiveDevMultiBrowser   = require("LiveDevelopment/LiveDevMultiBrowser"),
         PreferencesManager  = require("preferences/PreferencesManager"),
@@ -214,7 +217,7 @@ define(function (require, exports, module) {
     // to restore and pulling focus into the editor would take it off whatever asked
     // for the selection. The page flags the report of such a selection as requested.
     function _focusEditorIfNeeded(editor, tagName, contentEditable, keepFocus) {
-        if (WorkspaceManager.isInDesignMode() || keepFocus) {
+        if (WorkspaceManager.isInDesignMode() || keepFocus || window.__visualEditHoldFocus) {
             return;
         }
         const focusShouldBeInLivePreview = ['INPUT', 'TEXTAREA'].includes(tagName) || contentEditable;
@@ -275,7 +278,8 @@ define(function (require, exports, module) {
             activeEditorPath = activeEditor ? activeEditor.document.file.fullPath : null,
             activeFullEditorPath = activeFullEditor ? activeFullEditor.document.file.fullPath : null;
         if(!liveDocPath){
-            if (activeEditor && !WorkspaceManager.isInDesignMode() && !keepFocus) {
+            if (activeEditor && !WorkspaceManager.isInDesignMode() && !keepFocus &&
+                    !window.__visualEditHoldFocus) {
                 activeEditor.focus(); // restore focus from live preview
             }
             return;
@@ -570,6 +574,7 @@ define(function (require, exports, module) {
         return transportScript +
             "\n" + LiveDevProtocolRemote + "\n" +
             remoteFunctionsScript +
+            "\n;" + VisualEditPageScript + "\n" +
             SEAL_REMOTE_SCRIPT;
     }
 

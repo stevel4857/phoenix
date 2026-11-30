@@ -38,6 +38,7 @@ define(function (require, exports, module) {
         TaskManager = require("features/TaskManager"),
         NativeApp           = require("utils/NativeApp"),
         BootGreetings       = require("utils/BootGreetings"),
+        ForkUpdater = require("extensionsIntegrated/forkUpdater/main"),
         SystemConfigOverride = require("utils/SystemConfigOverride"),
         PreferencesManager  = require("preferences/PreferencesManager");
 
@@ -427,6 +428,10 @@ define(function (require, exports, module) {
         // Electron updates only supported on Linux currently
         if (brackets.platform !== "linux") {
             console.error("App updates not yet implemented on this platform in Electron builds!");
+            _unblockUpdaterGate();
+            return;
+        }
+        if (await ForkUpdater.shouldReplaceOfficialUpdater()) {
             _unblockUpdaterGate();
             return;
         }

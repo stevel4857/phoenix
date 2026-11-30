@@ -1,0 +1,167 @@
+# Unsigned Windows installer for this fork.
+# The release job runs only after the desktop test passes, and only for a
+# push to the protected branch. Pull requests from other repositories are not built.
+name: Windows try-it installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cursor/visual-edit-live-preview-77a3
+      - main
+  pull_request:
+    branches:
+      - cursor/visual-edit-live-preview-77a3
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  windows-test:
+    name: windows-test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref != 'cursor/visual-edit-live-preview-77a3')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out this fork as the phoenix folder
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: phoenix
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.85.1
+
+      - name: Stamp this fork build
+        working-directory: phoenix
+        shell: bash
+        env:
+          FORK_BUILD: ${{ github.run_number }}
+        run: |
+          node -e 'const fs=require("fs"); fs.writeFileSync("src/fork-build.json", JSON.stringify({channel:"stevel4857-phoenix", build: Number(process.env.FORK_BUILD)}, null, 2) + "\n");'
+
+      - name: Build the community editor package
+        working-directory: phoenix
+        run: |
+          npm ci
+          npm run release:dev
+
+      - name: Clone the public desktop shell
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/phcode-dev/phoenix-desktop.git phoenix-desktop
+          git clone --depth 1 --branch wry-v0.24.10 https://github.com/tauri-apps/wry.git wry-src
+          node phoenix/scripts/patch-wry-debug-port.js wry-src/src/webview/webview2/mod.rs
+          Add-Content -Path phoenix-desktop/src-tauri/Cargo.toml -Value "`n[patch.crates-io]`nwry = { path = `"../../wry-src`" }"
+
+      - name: Turn off code signing for this unsigned fork build
+        run: |
+          node phoenix/scripts/unsign-desktop-config.js phoenix-desktop/src-tauri/tauri.conf.json
+          node phoenix/scripts/windows-webview-args.js phoenix-desktop/src-tauri/tauri.conf.json phoenix-desktop/src-tauri/src/main.rs
+          node phoenix/scripts/patch-fork-setup.js phoenix-desktop/src-tauri/src/main.rs phoenix-desktop/src-tauri/Cargo.toml
+
+      - name: Build the Windows installer
+        working-directory: phoenix-desktop
+        run: |
+          npm ci
+          npm run releaseDistBundle
+
+      - name: Install the desktop test driver
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path e2e-driver | Out-Null
+          Set-Location e2e-driver
+          npm init -y | Out-Null
+          npm install playwright-core@1.64.1 --silent
+
+      - name: Test Visual Edit in the desktop app
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem phoenix-desktop\src-tauri\target\release\*.exe |
+            Where-Object { $_.Name -notmatch 'phnode|setup' } |
+            Sort-Object Length -Descending |
+            Select-Object -First 1
+          if (-not $exe) { throw "Phoenix executable was not found" }
+          Write-Host "Testing $($exe.FullName)"
+          $env:PHOENIX_E2E_EXE = $exe.FullName
+          $env:PHOENIX_E2E_SHOTS = Join-Path (Get-Location) "phoenix\test-results\visual-edit-desktop"
+          $env:NODE_PATH = Join-Path (Get-Location) "e2e-driver\node_modules"
+          node phoenix/scripts/windows-visual-edit-e2e.js
+
+      - name: Save Visual Edit screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: visual-edit-desktop-screenshots
+          if-no-files-found: ignore
+          path: phoenix/test-results/visual-edit-desktop/**
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phoenix-visual-edit-windows
+          if-no-files-found: error
+          path: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
+
+  windows-release:
+    name: windows-release
+    needs: windows-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/cursor/visual-edit-live-preview-77a3'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the tested setup
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: phoenix-visual-edit-windows
+          path: installer
+
+      - name: Write the checksum
+        id: checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem installer -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "Setup program was not found" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
+          $sum = Join-Path $exe.DirectoryName "SHA256SUMS.txt"
+          Set-Content -Path $sum -Value "$hash  $($exe.Name)" -Encoding ascii
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          Write-Host "SHA256 $hash"
+
+      - name: Attest the setup program
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ steps.checksum.outputs.exe }}
+
+      - name: Publish the setup on GitHub Releases
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          tag_name: visual-edit-windows-${{ github.run_number }}
+          name: Phoenix for Windows build ${{ github.run_number }}
+          prerelease: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            installer/*.exe
+            installer/SHA256SUMS.txt
+          body: |
+            Windows setup for this fork. Build ${{ github.run_number }}.
+            The SHA256SUMS.txt file is the checksum. Phoenix checks it before installing.
+            This release was published only after the Windows desktop test passed.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

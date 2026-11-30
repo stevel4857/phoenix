@@ -1,0 +1,11 @@
+{
+    "name": "VisualEdit",
+    "title": "Visual Edit",
+    "description": "Select, type, and rearrange elements in Live Preview. Independent of Phoenix Pro edit mode.",
+    "version": "1.0.0",
+    "license": "AGPL-3.0-or-later",
+    "author": "Phoenix Code contributors",
+    "engines": {
+        "brackets": ">=5.0.0"
+    }
+}
