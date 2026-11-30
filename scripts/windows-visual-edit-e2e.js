@@ -957,12 +957,20 @@ async function main() {
                             });
                         }
                     }
+                    if (mode === "checksum") {
+                        report(total);
+                        return Promise.resolve(info.checksum);
+                    }
                     report(Math.max(1, Math.floor(total / 2)));
                     const pause = mode === "good" ? 2000 : 0;
                     return new Promise(function (resolve) {
                         setTimeout(resolve, pause);
                     }).then(function () {
-                        return window.__TAURI__.fs.writeBinaryFile(dest, bytes);
+                        const list = [];
+                        for (let n = 0; n < bytes.length; n++) {
+                            list.push(bytes[n]);
+                        }
+                        return window.__TAURI__.fs.writeBinaryFile(dest, list);
                     }).then(function () {
                         report(total);
                         return info.checksum;
