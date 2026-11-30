@@ -1020,17 +1020,7 @@ async function main() {
 
         const buildNumber = installedBuildNumber();
         await page.evaluate(function () {
-            const original = window.__phoenixFetch;
-            window.fetch = function (url, options) {
-                const text = String(url);
-                if (text.indexOf("api.github.com/repos/stevel4857/phoenix/releases") !== -1) {
-                    return Promise.resolve(new Response("[]", {
-                        status: 200,
-                        headers: { "Content-Type": "application/json" }
-                    }));
-                }
-                return original.call(window, url, options);
-            };
+            window.__phoenixUpdateMode = "latest";
         });
         await openCheckForUpdates(page);
         await page.getByText("You have the latest version").waitFor({ timeout: 20000 });
