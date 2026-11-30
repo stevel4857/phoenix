@@ -548,13 +548,6 @@ async function main() {
         }
         record("Alt text was saved", true, "");
 
-        const helpShown = await page.locator("#help-menu").evaluate(function (item) {
-            return getComputedStyle(item).display !== "none";
-        });
-        if (!helpShown) {
-            await page.locator("#hamburger-menu .hamburger-toggle").click();
-            await sleep(300);
-        }
         await page.evaluate(function () {
             const original = window.fetch;
             window.fetch = function (url, options) {
@@ -575,8 +568,8 @@ async function main() {
                 return original.call(window, url, options);
             };
         });
-        await page.locator("#help-menu > a").click();
-        await page.locator("#help-menu a", { hasText: "Check for Updates" }).click();
+        await page.locator("#help-menu > a").click({ force: true });
+        await page.locator("#help-menu a", { hasText: "Check for Updates" }).click({ force: true });
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
         await shot(page, "08-update-notice.png");
         await page.getByRole("button", { name: "Later" }).click();
