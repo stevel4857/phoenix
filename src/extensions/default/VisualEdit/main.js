@@ -840,6 +840,10 @@ define(function (require, exports, module) {
      */
     function e2eMarkerPaths(args) {
         const paths = [];
+        const root = ProjectManager.getProjectRoot();
+        if (root && root.fullPath) {
+            paths.push(String(root.fullPath).replace(/[\\/]+$/, "") + "/.visual-edit-e2e");
+        }
         const list = args || [];
         for (let i = 0; i < list.length; i++) {
             const folder = String(list[i] || "").replace(/[\\/]+$/, "");
@@ -847,10 +851,6 @@ define(function (require, exports, module) {
                 continue;
             }
             paths.push(folder + "/.visual-edit-e2e");
-        }
-        const root = ProjectManager.getProjectRoot();
-        if (root && root.fullPath) {
-            paths.push(String(root.fullPath).replace(/[\\/]+$/, "") + "/.visual-edit-e2e");
         }
         return paths;
     }
