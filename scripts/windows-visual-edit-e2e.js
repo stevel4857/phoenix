@@ -332,7 +332,22 @@ async function main() {
             await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
         }
 
-        await frame.locator("#sale").click();
+        await frame.locator("#sale").evaluate(function (el) {
+            el.click();
+        });
+        const selection = await frame.locator("body").evaluate(function () {
+            const sale = document.querySelector("#sale");
+            const bar = document.querySelector(".ph-visual-edit-bar");
+            return {
+                bracketsId: sale ? sale.getAttribute("data-brackets-id") || "" : "",
+                barHidden: !bar || bar.hidden,
+                barText: bar ? bar.innerText.slice(0, 160) : ""
+            };
+        });
+        console.log("Selection " + JSON.stringify(selection));
+        if (!selection.bracketsId) {
+            throw new Error("The heading is not linked to the source file");
+        }
         await frame.getByRole("button", { name: "Edit text" }).waitFor({ timeout: 15000 });
         const layout = await frame.locator("body").evaluate(function () {
             const heading = document.querySelector("#sale").getBoundingClientRect();
