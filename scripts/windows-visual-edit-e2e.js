@@ -71,23 +71,46 @@ function longPath(folder) {
  */
 function allowDebugPort() {
     const args = "--remote-debugging-port=" + debugPort +
-        " --remote-allow-origins=* --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateSandboxedIframes";
+        " --remote-allow-origins=* --edge-webview-disable-mojo-ipcz " +
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateSandboxedIframes";
     execFileSync("powershell.exe", [
         "-NoProfile",
         "-Command",
         "$value = $env:PHOENIX_E2E_WEBVIEW_ARGS; " +
         "$key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; " +
         "New-Item -Path $key -Force | Out-Null; " +
-        "Set-ItemProperty -Path $key -Name '*' -Value $value -Type String; " +
-        "Set-ItemProperty -Path $key -Name 'PhoenixCode.exe' -Value $value -Type String; " +
-        "Set-ItemProperty -Path $key -Name 'io.phcode.dev' -Value $value -Type String; " +
+        "foreach ($name in @('*', 'PhoenixCode.exe', 'Phoenix Code Experimental Build.exe', 'io.phcode.dev')) { " +
+        "  Set-ItemProperty -Path $key -Name $name -Value $value -Type String " +
+        "}; " +
         "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force | Out-Null; " +
         "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' " +
-        "-Name 'RemoteDebuggingAllowed' -Value 1 -Type DWord"
+        "-Name 'RemoteDebuggingAllowed' -Value 1 -Type DWord; " +
+        "Get-ItemProperty $key | Format-List | Out-String"
     ], {
+        encoding: "utf8",
         env: Object.assign({}, process.env, { PHOENIX_E2E_WEBVIEW_ARGS: args })
     });
     console.log("WebView debug policy set");
+}
+
+/**
+ * Prints whether Phoenix and its WebView are running. Used when the port stays closed.
+ */
+function logDesktopState() {
+    try {
+        const report = execFileSync("powershell.exe", [
+            "-NoProfile",
+            "-Command",
+            "Write-Output '--- processes ---'; " +
+            "Get-Process | Where-Object { $_.ProcessName -match 'Phoenix|msedgewebview' } | " +
+            "Select-Object ProcessName, Id | Format-Table | Out-String; " +
+            "Write-Output '--- port 9222 ---'; " +
+            "(netstat -ano | Select-String ':9222' | Out-String)"
+        ], { encoding: "utf8" });
+        console.log(report);
+    } catch (err) {
+        console.log(err && err.stdout ? err.stdout : String(err));
+    }
 }
 
 /**
@@ -206,8 +229,7 @@ async function main() {
     const pageFile = path.join(work, "index.html");
     const imageFile = path.join(work, "incoming.png");
     fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
-    const launchExe = path.join(path.dirname(exePath), "PhoenixCode.exe");
-    fs.copyFileSync(exePath, launchExe);
+    const launchExe = exePath;
     console.log("Launching " + launchExe);
     console.log("Project " + work);
     allowDebugPort();
@@ -218,19 +240,29 @@ async function main() {
         stdio: "ignore",
         env: launchEnv
     });
+    app.on("error", function (err) {
+        console.log("Phoenix failed to start " + err.message);
+    });
+    app.on("exit", function (code) {
+        console.log("Phoenix process exited " + code);
+    });
     let browser = null;
     let page = null;
     let exitCode = 1;
     try {
         let opened = false;
-        for (let i = 0; i < 90; i++) {
+        for (let i = 0; i < 60; i++) {
             if (await portOpen()) {
                 opened = true;
                 break;
             }
+            if (i === 15 || i === 40) {
+                logDesktopState();
+            }
             await sleep(1000);
         }
         if (!opened) {
+            logDesktopState();
             throw new Error("Phoenix did not open a debug port");
         }
         browser = await chromium.connectOverCDP("http://127.0.0.1:" + debugPort);
