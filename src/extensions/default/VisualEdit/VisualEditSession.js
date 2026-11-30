@@ -24,15 +24,26 @@ define(function (require, exports, module) {
     const Secrets = require("./VisualEditSecrets");
     const VisualEditSource = require("./VisualEditSource");
 
-    const prefs = PreferencesManager.getExtensionPrefs("visualEdit");
     const USER = { location: { scope: "user" } };
     const EDIT_ORIGIN = "visualEdit";
+    let prefs = null;
 
-    prefs.definePreference("provider", "string", "");
-    prefs.definePreference("apiEndpoint", "string", "");
-    prefs.definePreference("model", "string", "");
-    prefs.definePreference("apiKey", "string", "");
-    prefs.definePreference("setupComplete", "boolean", false);
+    /**
+     * Read extension preferences on first use. Doing this while the module is
+     * still loading can run before PreferencesManager has finished exporting.
+     * @return {Object}
+     */
+    function extensionPrefs() {
+        if (!prefs) {
+            prefs = PreferencesManager.getExtensionPrefs("visualEdit");
+            prefs.definePreference("provider", "string", "");
+            prefs.definePreference("apiEndpoint", "string", "");
+            prefs.definePreference("model", "string", "");
+            prefs.definePreference("apiKey", "string", "");
+            prefs.definePreference("setupComplete", "boolean", false);
+        }
+        return prefs;
+    }
 
     let selection = null;
     let publishing = false;
@@ -196,11 +207,11 @@ define(function (require, exports, module) {
     function readSettings() {
         return Secrets.getApiKey().then(function (apiKey) {
             return {
-                provider: prefs.get("provider") || "",
-                endpoint: prefs.get("apiEndpoint") || "",
-                model: prefs.get("model") || "",
+                provider: extensionPrefs().get("provider") || "",
+                endpoint: extensionPrefs().get("apiEndpoint") || "",
+                model: extensionPrefs().get("model") || "",
                 apiKey: apiKey || "",
-                setupComplete: !!prefs.get("setupComplete")
+                setupComplete: !!extensionPrefs().get("setupComplete")
             };
         });
     }
@@ -211,11 +222,11 @@ define(function (require, exports, module) {
      */
     function writeSettings(settings) {
         const provider = settings.provider || "none";
-        prefs.set("provider", provider, USER);
-        prefs.set("apiEndpoint", provider === "none" ? "" : (settings.endpoint || ""), USER);
-        prefs.set("model", provider === "none" ? "" : (settings.model || ""), USER);
-        prefs.set("setupComplete", true, USER);
-        prefs.set("apiKey", "", USER);
+        extensionPrefs().set("provider", provider, USER);
+        extensionPrefs().set("apiEndpoint", provider === "none" ? "" : (settings.endpoint || ""), USER);
+        extensionPrefs().set("model", provider === "none" ? "" : (settings.model || ""), USER);
+        extensionPrefs().set("setupComplete", true, USER);
+        extensionPrefs().set("apiKey", "", USER);
         return Secrets.setApiKey(provider === "none" ? "" : (settings.apiKey || ""));
     }
 
@@ -223,7 +234,7 @@ define(function (require, exports, module) {
      * @return {boolean}
      */
     function needsSetup() {
-        return !prefs.get("setupComplete");
+        return !extensionPrefs().get("setupComplete");
     }
 
     /**
@@ -488,15 +499,15 @@ define(function (require, exports, module) {
     }
 
     function migrateLegacyKey() {
-        const legacy = prefs.get("apiKey");
+        const legacy = extensionPrefs().get("apiKey");
         if (!legacy) {
             return Promise.resolve();
         }
         return Secrets.setApiKey(legacy).then(function () {
-            prefs.set("apiKey", "", USER);
-            if (!prefs.get("provider")) {
-                prefs.set("provider", "openai", USER);
-                prefs.set("setupComplete", true, USER);
+            extensionPrefs().set("apiKey", "", USER);
+            if (!extensionPrefs().get("provider")) {
+                extensionPrefs().set("provider", "openai", USER);
+                extensionPrefs().set("setupComplete", true, USER);
             }
         }).catch(function () {
             return null;
