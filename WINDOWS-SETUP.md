@@ -103,7 +103,11 @@ The list of builds is here:
 
 https://github.com/stevel4857/phoenix/releases
 
-The copy that is already on your PC does not include this check. Install the newest setup from that page once. After that, Phoenix can offer the next build itself.
+The copy that is already on your PC does not include this check. Install this setup once:
+
+https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-5/Phoenix.Code.Experimental.Build_5.5.11_x64-setup.exe
+
+That page for the release is https://github.com/stevel4857/phoenix/releases/tag/visual-edit-windows-5. After this copy is installed, Phoenix can offer the next build itself.
 
 ## What does not work on Windows yet
 
