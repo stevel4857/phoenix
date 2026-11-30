@@ -75,10 +75,12 @@ function allowDebugPort() {
     execFileSync("powershell.exe", [
         "-NoProfile",
         "-Command",
-        "$args = $env:PHOENIX_E2E_WEBVIEW_ARGS; " +
-        "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2' -Force | Out-Null; " +
-        "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2' " +
-        "-Name 'AdditionalBrowserArguments' -Value $args -Type String; " +
+        "$value = $env:PHOENIX_E2E_WEBVIEW_ARGS; " +
+        "$key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; " +
+        "New-Item -Path $key -Force | Out-Null; " +
+        "Set-ItemProperty -Path $key -Name '*' -Value $value -Type String; " +
+        "Set-ItemProperty -Path $key -Name 'PhoenixCode.exe' -Value $value -Type String; " +
+        "Set-ItemProperty -Path $key -Name 'io.phcode.dev' -Value $value -Type String; " +
         "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force | Out-Null; " +
         "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' " +
         "-Name 'RemoteDebuggingAllowed' -Value 1 -Type DWord"
@@ -210,11 +212,11 @@ async function main() {
     console.log("Project " + work);
     allowDebugPort();
 
+    const launchEnv = Object.assign({}, process.env);
+    delete launchEnv.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
     const app = spawn(launchExe, [work], {
         stdio: "ignore",
-        env: Object.assign({}, process.env, {
-            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debugPort + " --remote-allow-origins=*"
-        })
+        env: launchEnv
     });
     let browser = null;
     let page = null;

@@ -19,6 +19,7 @@ on:
       - src/fork-build.json
       - scripts/setup-dev.js
       - scripts/windows-visual-edit-e2e.js
+      - scripts/windows-webview-args.js
       - test/fixtures/visual-edit-desktop/**
 
 jobs:
@@ -61,7 +62,9 @@ jobs:
         run: git clone --depth 1 https://github.com/phcode-dev/phoenix-desktop.git phoenix-desktop
 
       - name: Turn off code signing for this unsigned fork build
-        run: node phoenix/scripts/unsign-desktop-config.js phoenix-desktop/src-tauri/tauri.conf.json
+        run: |
+          node phoenix/scripts/unsign-desktop-config.js phoenix-desktop/src-tauri/tauri.conf.json
+          node phoenix/scripts/windows-webview-args.js phoenix-desktop/src-tauri/tauri.conf.json phoenix-desktop/src-tauri/src/main.rs
 
       - name: Build the Windows installer
         working-directory: phoenix-desktop
