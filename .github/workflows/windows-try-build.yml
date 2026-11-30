@@ -71,8 +71,13 @@ jobs:
       - name: Install the desktop test driver
         shell: pwsh
         run: |
-          cargo install tauri-driver --version 0.1.6
-          $edge = (Get-Item "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").VersionInfo.ProductVersion
+          cargo install tauri-driver --version 0.1.5
+          $edgeExe = @(
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $edgeExe) { throw "Microsoft Edge was not found" }
+          $edge = (Get-Item $edgeExe).VersionInfo.ProductVersion
           $zip = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
           Invoke-WebRequest "https://msedgedriver.azureedge.net/$edge/edgedriver_win64.zip" -OutFile $zip
           $dest = Join-Path $env:RUNNER_TEMP "edgedriver"
