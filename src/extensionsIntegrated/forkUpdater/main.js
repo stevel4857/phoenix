@@ -405,7 +405,10 @@ define(function (require, exports, module) {
      */
     function check(manual) {
         if (checking) {
-            return Promise.resolve();
+            if (!manual) {
+                return Promise.resolve();
+            }
+            checking = false;
         }
         if (!manual && dismissedUntilNextLaunch()) {
             return Promise.resolve();

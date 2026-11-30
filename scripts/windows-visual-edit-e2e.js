@@ -1051,6 +1051,15 @@ async function main() {
             return window.__phoenixUpdateMode;
         });
         console.log("Good check mode " + goodCheck);
+        await sleep(1500);
+        const dialogDump = await page.evaluate(function () {
+            const found = [];
+            document.querySelectorAll(".dialog-title, .dialog-message").forEach(function (el) {
+                found.push((el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90));
+            });
+            return found.join(" || ");
+        });
+        console.log("Dialogs " + dialogDump);
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
         await page.getByRole("button", { name: "Install now" }).waitFor({ timeout: 5000 });
         await page.getByRole("button", { name: "Later" }).waitFor({ timeout: 5000 });
