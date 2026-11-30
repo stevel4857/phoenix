@@ -473,6 +473,10 @@ async function main() {
         await frame.locator("#hero").evaluate(function (el) {
             el.click();
         });
+        const chip = await frame.locator(".ph-visual-edit-tag").innerText().catch(function () {
+            return "";
+        });
+        console.log("Chip " + chip);
         const replacedClick = await frame.locator("body").evaluate(function () {
             const buttons = document.querySelectorAll("button");
             for (let i = 0; i < buttons.length; i++) {
@@ -488,6 +492,15 @@ async function main() {
         if (replacedClick !== "clicked") {
             throw new Error("Replace image was not offered: " + replacedClick);
         }
+        await sleep(2000);
+        const imageResult = await page.evaluate(function () {
+            return window.__veImage || null;
+        });
+        const heroSrc = await frame.locator("#hero").getAttribute("src").catch(function () {
+            return "";
+        });
+        console.log("Image result " + JSON.stringify(imageResult));
+        console.log("Hero src " + heroSrc);
         await saveEditor(page);
         const replaced = await waitForFile(pageFile, function (text) {
             return text.indexOf("incoming.png") !== -1;

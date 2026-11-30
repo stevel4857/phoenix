@@ -922,10 +922,15 @@ define(function (require, exports, module) {
         return commandLineArgs().then(function (args) {
             return e2eImageArg(args);
         }).then(function (e2eImage) {
-            if (e2eImage) {
-                return installImageFromPath(e2eImage, target);
-            }
-            return openImageDialog(target);
+            const pending = e2eImage ? installImageFromPath(e2eImage, target) : openImageDialog(target);
+            return pending.then(function (result) {
+                try {
+                    window.__veImage = result;
+                } catch (err) {
+                    // The test reads this when it is present. The dialog result still returns.
+                }
+                return result;
+            });
         });
     }
 
