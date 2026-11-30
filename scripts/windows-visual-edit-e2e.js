@@ -238,9 +238,10 @@ async function settleTour(page) {
  */
 async function previewScreenPoint(page, frame, selector) {
     const inner = await frame.locator(selector).evaluate(function (el) {
-        const rect = el.getBoundingClientRect();
+        const rects = el.getClientRects();
+        const rect = rects.length ? rects[0] : el.getBoundingClientRect();
         return {
-            x: rect.left + (rect.width / 2),
+            x: rect.left + Math.min(rect.width / 2, 48),
             y: rect.top + (rect.height / 2)
         };
     });
@@ -248,16 +249,13 @@ async function previewScreenPoint(page, frame, selector) {
         const rect = el.getBoundingClientRect();
         return { x: rect.left, y: rect.top };
     });
-    const screen = await page.evaluate(function () {
-        return {
-            x: window.screenX,
-            y: window.screenY,
-            dpr: window.devicePixelRatio || 1
-        };
+    const dpr = await page.evaluate(function () {
+        return window.devicePixelRatio || 1;
     });
     return {
-        x: Math.round((screen.x + outer.x + inner.x) * screen.dpr),
-        y: Math.round((screen.y + outer.y + inner.y) * screen.dpr)
+        cssX: outer.x + inner.x,
+        cssY: outer.y + inner.y,
+        dpr: dpr
     };
 }
 
@@ -272,18 +270,24 @@ function runRealInput(scriptBody) {
         "using System;",
         "using System.Runtime.InteropServices;",
         "public class PhoenixRealInput {",
+        "  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }",
+        "  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT {",
+        "    public int dx; public int dy; public int mouseData; public int dwFlags; public int time; public IntPtr extra;",
+        "  }",
+        "  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public int type; public MOUSEINPUT mi; }",
         "  [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y);",
         "  [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);",
+        "  [DllImport(\"user32.dll\")] public static extern uint SendInput(uint n, INPUT[] inputs, int cb);",
+        "  [DllImport(\"user32.dll\")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);",
         "  [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);",
         "  [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n);",
         "}",
         "'@",
-        "$proc = Get-Process | Where-Object { $_.MainWindowTitle -like 'Phoenix*' } | Select-Object -First 1",
-        "if ($proc) {",
-        "  [PhoenixRealInput]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null",
-        "  [PhoenixRealInput]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null",
-        "}",
-        "Start-Sleep -Milliseconds 300",
+        "$proc = Get-Process | Where-Object { $_.MainWindowTitle -like 'Phoenix*' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1",
+        "if (-not $proc) { throw 'Phoenix window was not found' }",
+        "[PhoenixRealInput]::ShowWindow($proc.MainWindowHandle, 5) | Out-Null",
+        "[PhoenixRealInput]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null",
+        "Start-Sleep -Milliseconds 200",
         scriptBody
     ].join("\r\n");
     fs.writeFileSync(scriptPath, script);
@@ -293,17 +297,34 @@ function runRealInput(scriptBody) {
 }
 
 /**
- * @param {number} x
- * @param {number} y
+ * @param {{cssX: number, cssY: number, dpr: number}} point
  */
-function realClick(x, y) {
-    console.log("Real click at " + x + "," + y);
+function realClick(point) {
+    const cssX = Math.round(point.cssX);
+    const cssY = Math.round(point.cssY);
+    const dpr = point.dpr || 1;
+    console.log("Viewport click at " + cssX + "," + cssY + " dpr " + dpr);
     runRealInput([
-        "[PhoenixRealInput]::SetCursorPos(" + x + ", " + y + ")",
-        "Start-Sleep -Milliseconds 120",
-        "[PhoenixRealInput]::mouse_event(2, 0, 0, 0, 0)",
-        "Start-Sleep -Milliseconds 50",
-        "[PhoenixRealInput]::mouse_event(4, 0, 0, 0, 0)"
+        "$origin = New-Object PhoenixRealInput+POINT",
+        "[PhoenixRealInput]::ClientToScreen($proc.MainWindowHandle, [ref]$origin) | Out-Null",
+        "$x = $origin.X + [int](" + cssX + " * " + dpr + ")",
+        "$y = $origin.Y + [int](" + cssY + " * " + dpr + ")",
+        "Write-Host \"Real click at $x,$y from client $($origin.X),$($origin.Y)\"",
+        "[PhoenixRealInput]::SetCursorPos($x, $y) | Out-Null",
+        "Start-Sleep -Milliseconds 80",
+        "$down = New-Object PhoenixRealInput+INPUT",
+        "$down.type = 0",
+        "$down.mi.dwFlags = 2",
+        "$up = New-Object PhoenixRealInput+INPUT",
+        "$up.type = 0",
+        "$up.mi.dwFlags = 4",
+        "$sent = [PhoenixRealInput]::SendInput(2, @($down, $up), [System.Runtime.InteropServices.Marshal]::SizeOf([type]PhoenixRealInput+INPUT))",
+        "Write-Host \"SendInput $sent\"",
+        "if ($sent -lt 2) {",
+        "  [PhoenixRealInput]::mouse_event(2, 0, 0, 0, 0)",
+        "  Start-Sleep -Milliseconds 40",
+        "  [PhoenixRealInput]::mouse_event(4, 0, 0, 0, 0)",
+        "}"
     ].join("\r\n"));
 }
 
@@ -594,7 +615,7 @@ async function main() {
         record("The mode menu offers Preview and Edit", true, "");
 
         const point = await previewScreenPoint(page, frame, "#sale");
-        realClick(point.x, point.y);
+        realClick(point);
         await sleep(500);
         const typing = await frame.locator("#sale").evaluate(function (el) {
             return el.getAttribute("contenteditable") || "";
