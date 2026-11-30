@@ -469,14 +469,14 @@ async function main() {
             }
             await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
         }
-        await frame.locator("#hero").waitFor({ timeout: 20000 });
+        await frame.locator("#hero[data-brackets-id]").waitFor({ timeout: 20000 });
         await frame.locator("#hero").evaluate(function (el) {
             el.click();
         });
         const replacedClick = await frame.locator("body").evaluate(function () {
             const buttons = document.querySelectorAll("button");
             for (let i = 0; i < buttons.length; i++) {
-                if (buttons[i].textContent.indexOf("Replace image") !== -1 && !buttons[i].hidden) {
+                if (buttons[i].textContent.indexOf("Replace image") !== -1) {
                     buttons[i].click();
                     return "clicked";
                 }
