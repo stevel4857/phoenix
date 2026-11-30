@@ -13,12 +13,17 @@ on:
       - .github/workflows/windows-try-build.yml
       - gulpfile.js/index.js
       - src/extensions/default/VisualEdit/**
+      - src/extensionsIntegrated/forkUpdater/**
+      - src/utils/ForkUpdateCheck.js
+      - src/fork-build.json
       - scripts/setup-dev.js
 
 jobs:
   windows-installer:
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
       - name: Check out this fork as the phoenix folder
         uses: actions/checkout@v4
@@ -34,6 +39,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.85.1
+
+      - name: Stamp this fork build
+        working-directory: phoenix
+        shell: bash
+        env:
+          FORK_BUILD: ${{ github.run_number }}
+        run: |
+          node -e 'const fs=require("fs"); fs.writeFileSync("src/fork-build.json", JSON.stringify({channel:"stevel4857-phoenix", build: Number(process.env.FORK_BUILD)}, null, 2) + "\n");'
 
       - name: Build the community editor package
         working-directory: phoenix
@@ -59,3 +72,18 @@ jobs:
           name: phoenix-visual-edit-windows
           if-no-files-found: error
           path: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
+
+      - name: Publish the setup on GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: visual-edit-windows-${{ github.run_number }}
+          name: Phoenix for Windows build ${{ github.run_number }}
+          prerelease: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
+          body: |
+            Windows setup for this fork. Build ${{ github.run_number }}.
+            Phoenix can install a newer build of this fork from GitHub Releases.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

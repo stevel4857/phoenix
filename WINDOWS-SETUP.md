@@ -87,6 +87,24 @@ cd D:\AI\phoenix
 npm run serve
 ```
 
+## Updates
+
+The setup you install by hand this time is the last one you need to fetch yourself. That copy looks for a newer build of this fork when Phoenix opens, and again about once a day if you leave Phoenix open.
+
+When a newer build is on GitHub, Phoenix shows **A new version of Phoenix is ready**.
+
+1. Choose **Install now**. Phoenix downloads the setup program and then closes so the installer can replace it.
+2. If Windows SmartScreen warns, choose **More info**, then **Run anyway**.
+3. Choose **Later** if you want to keep working. Phoenix asks again the next time you open it.
+
+These updates come from this fork's GitHub Releases. The official Phoenix update check is turned off in these builds, so Phoenix does not replace this copy with the public Phoenix app.
+
+The list of builds is here:
+
+https://github.com/stevel4857/phoenix/releases
+
+The copy that is already on your PC does not include this check. Install the newest setup from that page once. After that, Phoenix can offer the next build itself.
+
 ## What does not work on Windows yet
 
 - The setup program is unsigned. SmartScreen will warn until you choose **More info**, then **Run anyway**. There is no signed installer in this fork. The official signed Phoenix app is built in a different project and would not include this Visual Edit work.
