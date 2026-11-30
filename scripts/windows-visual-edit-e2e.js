@@ -195,21 +195,26 @@ async function waitForFile(filePath, ready) {
  * @param {import('playwright-core').Page} page
  */
 async function dismissNotices(page) {
-    const skips = page.locator("button.visual-edit-setup-skip");
-    if (await skips.count()) {
-        await skips.first().click().catch(function () {});
-        await sleep(400);
+    for (let i = 0; i < 8; i++) {
+        await page.evaluate(function () {
+            const popup = document.querySelector("#healthdata-firstlaunch-popup");
+            if (popup) {
+                popup.remove();
+            }
+            const tour = document.querySelector(".phoenix-tour-overlay");
+            if (tour) {
+                tour.remove();
+            }
+        });
+        const skip = page.locator("button.visual-edit-setup-skip");
+        if (await skip.count()) {
+            await skip.first().click({ force: true, timeout: 2000 }).catch(function () {});
+            await sleep(400);
+        }
+        if (!(await skip.count())) {
+            return;
+        }
     }
-    await page.evaluate(function () {
-        const popup = document.querySelector("#healthdata-firstlaunch-popup");
-        if (popup) {
-            popup.remove();
-        }
-        const tour = document.querySelector(".phoenix-tour-overlay");
-        if (tour) {
-            tour.remove();
-        }
-    });
 }
 
 /**
@@ -287,6 +292,7 @@ async function main() {
         await shot(page, "01-opened.png");
         record("Phoenix opened the sample folder", true, "");
 
+        await dismissNotices(page);
         await page.locator("#project-files-container a", { hasText: "index.html" }).first().click();
         await page.locator("#toolbar-go-live").click();
         const frame = page.frameLocator("#panel-live-preview-frame");
