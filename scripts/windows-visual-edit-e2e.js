@@ -1040,6 +1040,8 @@ async function main() {
             throw new Error("The latest notice did not name build " + buildNumber);
         }
         await page.locator("button[data-button-id='ok']").last().click();
+        await page.getByText("You have the latest version").waitFor({ state: "hidden", timeout: 5000 }).catch(function () {});
+        await sleep(400);
         record("Check for updates says this is the latest build", true, buildNumber);
 
         await page.evaluate(function () {
