@@ -89,7 +89,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path e2e-driver | Out-Null
           Set-Location e2e-driver
           npm init -y | Out-Null
-          npm install selenium-webdriver@4.27.0 --silent
+          npm install selenium-webdriver@4.8.2 --silent
 
       - name: Test Visual Edit in the desktop app
         shell: pwsh
