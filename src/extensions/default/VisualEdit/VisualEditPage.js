@@ -738,13 +738,24 @@
             return;
         }
         hideHint();
+        beginEditFromClick(el, event.clientX, event.clientY);
+    }
+
+    /**
+     * Select the element and, when it is text, put the caret in it.
+     * A small pointer slide still counts as a click.
+     * @param {HTMLElement} el
+     * @param {number} x
+     * @param {number} y
+     */
+    function beginEditFromClick(el, x, y) {
         if (editing) {
             commitTextEdit();
         }
         const startTyping = !!(canEditText(el) && tagIdOf(el));
         showSelection(el, true, startTyping);
         if (startTyping) {
-            beginTextEditFor(el, event.clientX, event.clientY);
+            beginTextEditFor(el, x, y);
         }
     }
 
@@ -1204,16 +1215,18 @@
         const el = drag.el;
         drag = null;
         detachMouseDrag();
-        if (active) {
-            suppressClick = true;
-        }
         if (bar) {
             bar.style.pointerEvents = "";
         }
         hideDrop();
         if (!active || !info) {
+            if (el && !isLockedTag(el)) {
+                beginEditFromClick(el, event.clientX, event.clientY);
+                suppressClick = true;
+            }
             return;
         }
+        suppressClick = true;
         event.preventDefault();
         event.stopPropagation();
         const payload = {
