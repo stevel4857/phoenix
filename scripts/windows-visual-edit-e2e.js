@@ -568,8 +568,24 @@ async function main() {
                 return original.call(window, url, options);
             };
         });
-        await page.locator("#help-menu > a").click({ force: true });
-        await page.locator("#help-menu a", { hasText: "Check for Updates" }).click({ force: true });
+        const updateClick = await page.evaluate(function () {
+            const help = document.querySelector("#help-menu > a");
+            if (help) {
+                help.click();
+            }
+            const items = document.querySelectorAll("a");
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].textContent.indexOf("Check for Updates") !== -1) {
+                    items[i].click();
+                    return "clicked";
+                }
+            }
+            return "missing";
+        });
+        console.log("Update menu " + updateClick);
+        if (updateClick !== "clicked") {
+            throw new Error("Check for Updates was not in the Help menu");
+        }
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
         await shot(page, "08-update-notice.png");
         await page.getByRole("button", { name: "Later" }).click();
