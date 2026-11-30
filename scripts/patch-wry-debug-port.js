@@ -14,7 +14,7 @@ if (!file) {
     console.error("Pass the wry webview2 mod.rs path");
     process.exit(1);
 }
-let source = fs.readFileSync(file, "utf8");
+let source = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 if (source.indexOf(marker) === -1) {
     console.error("The WebView library no longer builds browser arguments where this step expects");
     process.exit(1);
