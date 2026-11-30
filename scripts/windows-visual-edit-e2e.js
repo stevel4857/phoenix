@@ -192,6 +192,26 @@ async function waitForFile(filePath, ready) {
 }
 
 /**
+ * The first launch tour shows the preview for a moment, then puts the
+ * code editor back. Wait that out, close the tip, and show the preview again.
+ * @param {import('playwright-core').Page} page
+ */
+async function settleTour(page) {
+    await sleep(3000);
+    await page.evaluate(function () {
+        const tour = document.querySelector(".phoenix-tour-overlay");
+        if (tour) {
+            tour.remove();
+        }
+    });
+    const editor = page.locator("#editor-holder .CodeMirror");
+    if (await editor.count() && await editor.first().isVisible()) {
+        await page.locator("#ccbCollapseEditorBtn").click();
+        await sleep(600);
+    }
+}
+
+/**
  * @param {import('playwright-core').Page} page
  */
 async function dismissNotices(page) {
@@ -301,6 +321,8 @@ async function main() {
         await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
         await shot(page, "02-preview.png");
         record("Live Preview and Visual Edit are on", true, "");
+        await settleTour(page);
+        await frame.locator("#sale").waitFor({ timeout: 20000 });
 
         await frame.locator("#sale").click();
         await frame.getByRole("button", { name: "Edit text" }).waitFor({ timeout: 15000 });
