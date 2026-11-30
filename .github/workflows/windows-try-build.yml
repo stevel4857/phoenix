@@ -70,6 +70,7 @@ jobs:
         run: |
           node phoenix/scripts/unsign-desktop-config.js phoenix-desktop/src-tauri/tauri.conf.json
           node phoenix/scripts/windows-webview-args.js phoenix-desktop/src-tauri/tauri.conf.json phoenix-desktop/src-tauri/src/main.rs
+          node phoenix/scripts/patch-fork-setup.js phoenix-desktop/src-tauri/src/main.rs phoenix-desktop/src-tauri/Cargo.toml
 
       - name: Build the Windows installer
         working-directory: phoenix-desktop

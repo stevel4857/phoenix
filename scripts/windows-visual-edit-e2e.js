@@ -5,8 +5,10 @@
  * environment variable. The machine policy below is set only for this job.
  */
 const { execFileSync, spawn } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
+const https = require("https");
 const os = require("os");
 const path = require("path");
 const { chromium } = require("playwright-core");
@@ -345,6 +347,133 @@ async function dismissNotices(page) {
 }
 
 /**
+ * Opens Help and runs Check for updates.
+ * @param {import("playwright-core").Page} page
+ * @return {Promise<void>}
+ */
+async function openCheckForUpdates(page) {
+    const result = await page.evaluate(function () {
+        const help = document.querySelector("#help-menu > a");
+        if (help) {
+            help.click();
+        }
+        const items = document.querySelectorAll("a");
+        for (let i = 0; i < items.length; i++) {
+            if ((items[i].textContent || "").indexOf("Check for updates") !== -1) {
+                items[i].click();
+                return "clicked";
+            }
+        }
+        return "missing";
+    });
+    console.log("Update menu " + result);
+    if (result !== "clicked") {
+        throw new Error("Check for updates was not in the Help menu");
+    }
+}
+
+/**
+ * @return {Promise<string>}
+ */
+function realSetupUrl() {
+    return new Promise(function (resolve, reject) {
+        const request = https.get("https://api.github.com/repos/stevel4857/phoenix/releases?per_page=5", {
+            headers: {
+                "User-Agent": "PhoenixCode Fork Update",
+                Accept: "application/vnd.github+json"
+            }
+        }, function (response) {
+            let body = "";
+            response.on("data", function (chunk) {
+                body += chunk;
+            });
+            response.on("end", function () {
+                try {
+                    const releases = JSON.parse(body);
+                    const list = Array.isArray(releases) ? releases : [];
+                    for (let i = 0; i < list.length; i++) {
+                        const assets = list[i].assets || [];
+                        for (let j = 0; j < assets.length; j++) {
+                            const name = String(assets[j].name || "");
+                            if (/\.exe$/i.test(name) && name.toLowerCase().indexOf("setup") !== -1) {
+                                resolve(assets[j].browser_download_url);
+                                return;
+                            }
+                        }
+                    }
+                    reject(new Error("No setup file was found on the releases page"));
+                } catch (err) {
+                    reject(err);
+                }
+            });
+        });
+        request.on("error", reject);
+    });
+}
+
+/**
+ * A tiny Windows program that writes a marker file, so the test can see the installer start
+ * without running the real setup.
+ * @return {{exeBase64: string, checksum: string, marker: string, fileName: string}}
+ */
+function buildMarkerInstaller() {
+    const compilers = [
+        "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+        "C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe"
+    ];
+    let compiler = "";
+    for (let i = 0; i < compilers.length; i++) {
+        if (fs.existsSync(compilers[i])) {
+            compiler = compilers[i];
+            break;
+        }
+    }
+    if (!compiler) {
+        throw new Error("The Windows compiler was not found");
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "phoenix-marker-"));
+    const marker = path.join(os.tmpdir(), "phoenix-fork-installer-launched.txt");
+    const exe = path.join(dir, "marker.exe");
+    const source = "using System.IO;\r\nclass Program {\r\n    static void Main() {\r\n" +
+        "        File.WriteAllText(@\"" + marker.replace(/"/g, "") + "\", \"ok\");\r\n    }\r\n}\r\n";
+    fs.writeFileSync(path.join(dir, "marker.cs"), source);
+    execFileSync(compiler, ["/nologo", "/out:" + exe, path.join(dir, "marker.cs")], { stdio: "inherit" });
+    const bytes = fs.readFileSync(exe);
+    if (fs.existsSync(marker)) {
+        fs.unlinkSync(marker);
+    }
+    return {
+        exeBase64: bytes.toString("base64"),
+        checksum: crypto.createHash("sha256").update(bytes).digest("hex"),
+        marker: marker,
+        fileName: "Phoenix-setup.exe"
+    };
+}
+
+/**
+ * @param {string} marker
+ * @return {Promise<string>}
+ */
+async function waitForMarker(marker) {
+    for (let i = 0; i < 40; i++) {
+        if (fs.existsSync(marker)) {
+            return fs.readFileSync(marker, "utf8");
+        }
+        await sleep(250);
+    }
+    throw new Error("The installer did not start");
+}
+
+/**
+ * @return {string}
+ */
+function installedBuildNumber() {
+    const file = path.join(repoRoot, "src", "fork-build.json");
+    const info = JSON.parse(fs.readFileSync(file, "utf8"));
+    return String(info.build);
+}
+
+/**
  * @param {number} code
  */
 function writeSummary(code) {
@@ -669,136 +798,198 @@ async function main() {
         }
         record("Alt text was saved", true, "");
 
-        await page.evaluate(function (mode) {
+        const assetUrl = await realSetupUrl();
+        const probe = await page.evaluate(async function (url) {
+            return window.__TAURI__.invoke("check_fork_asset", { url: url });
+        }, assetUrl);
+        console.log("Probe status " + probe.status + " bytes " + probe.bytes);
+        let probeHost = "";
+        try {
+            probeHost = new URL(String(probe.url || "")).hostname;
+        } catch (err) {
+            probeHost = "";
+        }
+        if ((probeHost !== "github.com" &&
+                probeHost !== "objects.githubusercontent.com" &&
+                probeHost !== "release-assets.githubusercontent.com") || !(probe.bytes > 0)) {
+            throw new Error("The setup file could not be read from this fork");
+        }
+        record("The setup file downloads from this fork", true, probeHost);
+
+        const markerSetup = buildMarkerInstaller();
+        await page.evaluate(function (setup) {
             if (!window.__phoenixFetch) {
                 window.__phoenixFetch = window.fetch;
             }
-            const original = window.__phoenixFetch;
-            const setupUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/Phoenix-setup.exe";
-            const sumUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/SHA256SUMS.txt";
-            const setupName = "Phoenix-setup.exe";
-            window.__phoenixUpdateMode = mode;
+            const originalFetch = window.__phoenixFetch;
+            const originalInvoke = window.__TAURI__.invoke.bind(window.__TAURI__);
+            window.__phoenixInvoke = originalInvoke;
+            window.__phoenixSetup = setup;
+            window.__phoenixUpdateMode = "host";
+            window.__phoenixOpenedUrl = "";
+            window.__TAURI__.shell.open = function (url) {
+                window.__phoenixOpenedUrl = String(url);
+                return Promise.resolve();
+            };
             window.fetch = function (url, options) {
                 const text = String(url);
                 const current = window.__phoenixUpdateMode || "good";
-                let exeUrl = setupUrl;
-                if (current === "host") {
-                    exeUrl = "https://updates.phcode.io/Phoenix-setup.exe";
+                if (text.indexOf("api.github.com/repos/stevel4857/phoenix/releases") === -1) {
+                    return originalFetch.call(window, url, options);
                 }
-                if (text.indexOf("api.github.com/repos/stevel4857/phoenix/releases") !== -1) {
-                    const body = JSON.stringify([{
-                        tag_name: "visual-edit-windows-9999",
-                        draft: false,
-                        assets: [{
-                            name: setupName,
-                            browser_download_url: exeUrl
-                        }, {
-                            name: "SHA256SUMS.txt",
-                            browser_download_url: sumUrl
-                        }]
-                    }]);
-                    return Promise.resolve(new Response(body, {
+                if (current === "latest") {
+                    return Promise.resolve(new Response("[]", {
                         status: 200,
                         headers: { "Content-Type": "application/json" }
                     }));
                 }
-                if (current === "checksum" && text.indexOf("SHA256SUMS.txt") !== -1) {
-                    const wrong = "0000000000000000000000000000000000000000000000000000000000000000  " + setupName + "\n";
-                    return Promise.resolve(new Response(wrong, { status: 200 }));
-                }
-                if (current === "checksum" && text.indexOf("Phoenix-setup.exe") !== -1) {
-                    return Promise.resolve(new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
-                }
-                return original.call(window, url, options);
+                const setupUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/Phoenix-setup.exe";
+                const sumUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9999/SHA256SUMS.txt";
+                const exeUrl = current === "host" ? "https://updates.phcode.io/Phoenix-setup.exe" : setupUrl;
+                const body = JSON.stringify([{
+                    tag_name: "visual-edit-windows-9999",
+                    draft: false,
+                    assets: [{
+                        name: setup.fileName,
+                        browser_download_url: exeUrl
+                    }, {
+                        name: "SHA256SUMS.txt",
+                        browser_download_url: sumUrl
+                    }]
+                }]);
+                return Promise.resolve(new Response(body, {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" }
+                }));
             };
-        }, "good");
-        const updateClick = await page.evaluate(function () {
-            const help = document.querySelector("#help-menu > a");
-            if (help) {
-                help.click();
-            }
-            const items = document.querySelectorAll("a");
-            for (let i = 0; i < items.length; i++) {
-                if (items[i].textContent.indexOf("Check for Updates") !== -1) {
-                    items[i].click();
-                    return "clicked";
+            window.__TAURI__.invoke = function (cmd, args) {
+                const mode = window.__phoenixUpdateMode || "good";
+                const info = window.__phoenixSetup;
+                if (cmd === "download_fork_text") {
+                    const digest = mode === "checksum"
+                        ? "0000000000000000000000000000000000000000000000000000000000000000"
+                        : info.checksum;
+                    return Promise.resolve(digest + "  " + info.fileName + "\n");
                 }
-            }
-            return "missing";
-        });
-        console.log("Update menu " + updateClick);
-        if (updateClick !== "clicked") {
-            throw new Error("Check for Updates was not in the Help menu");
-        }
-        await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
-        await shot(page, "08-update-notice.png");
-        await page.getByRole("button", { name: "Later" }).click();
-        record("A newer build shows the update notice", true, "");
+                if (cmd === "download_fork_setup") {
+                    const started = String(args && args.url || "");
+                    const dest = String(args && args.dest || "");
+                    if (started.indexOf("https://github.com/stevel4857/phoenix/") !== 0 ||
+                            dest.indexOf("PhoenixForkSetup-") === -1) {
+                        return Promise.reject("host");
+                    }
+                    const binary = atob(info.exeBase64);
+                    const bytes = new Uint8Array(binary.length);
+                    for (let i = 0; i < binary.length; i++) {
+                        bytes[i] = binary.charCodeAt(i);
+                    }
+                    const total = bytes.length;
+                    function report(received) {
+                        if (window.__TAURI__.event && window.__TAURI__.event.emit) {
+                            window.__TAURI__.event.emit("fork-update-progress", {
+                                received: received,
+                                total: total
+                            });
+                        }
+                    }
+                    report(Math.max(1, Math.floor(total / 2)));
+                    const pause = mode === "good" ? 2000 : 0;
+                    return new Promise(function (resolve) {
+                        setTimeout(resolve, pause);
+                    }).then(function () {
+                        return window.__TAURI__.fs.writeBinaryFile(dest, bytes);
+                    }).then(function () {
+                        report(total);
+                        return info.checksum;
+                    });
+                }
+                return originalInvoke(cmd, args);
+            };
+        }, markerSetup);
 
-        await page.evaluate(function (mode) {
-            window.__phoenixUpdateMode = mode;
-        }, "host");
-        await page.evaluate(function () {
-            const items = document.querySelectorAll("a");
-            for (let i = 0; i < items.length; i++) {
-                if (items[i].textContent.indexOf("Check for Updates") !== -1) {
-                    items[i].click();
-                    return;
-                }
-            }
-        });
+        await openCheckForUpdates(page);
         await page.getByText("The new Phoenix came from a site this app does not trust. It was not installed.").waitFor({ timeout: 20000 });
+        await page.getByText("https://github.com/stevel4857/phoenix/releases").waitFor({ timeout: 5000 });
         await shot(page, "09-wrong-host.png");
+        await page.locator("a.ph-fork-release-link").last().click();
+        const openedRelease = await page.evaluate(function () {
+            return window.__phoenixOpenedUrl || "";
+        });
+        if (openedRelease !== "https://github.com/stevel4857/phoenix/releases") {
+            throw new Error("The release page link did not open");
+        }
         await page.locator("button[data-button-id='ok']").last().click();
         record("A download from another site is refused", true, "");
 
         await page.evaluate(function () {
+            window.__phoenixUpdateMode = "checksum";
+        });
+        await openCheckForUpdates(page);
+        await page.getByRole("button", { name: "Install now" }).click();
+        await page.getByText("The new Phoenix did not match its checksum. It was not installed.").waitFor({ timeout: 20000 });
+        await page.getByText("You can download it from the release page.").waitFor({ timeout: 5000 });
+        await shot(page, "10-checksum.png");
+        await page.locator("button[data-button-id='ok']").last().click();
+        record("A checksum that does not match is refused", true, "");
+
+        const buildNumber = installedBuildNumber();
+        await page.evaluate(function () {
             const original = window.__phoenixFetch;
-            const setupUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9998/Phoenix-setup.exe";
-            const sumUrl = "https://github.com/stevel4857/phoenix/releases/download/visual-edit-windows-9998/SHA256SUMS.txt";
             window.fetch = function (url, options) {
                 const text = String(url);
                 if (text.indexOf("api.github.com/repos/stevel4857/phoenix/releases") !== -1) {
-                    const body = JSON.stringify([{
-                        tag_name: "visual-edit-windows-9998",
-                        draft: false,
-                        assets: [{
-                            name: "Phoenix-setup.exe",
-                            browser_download_url: setupUrl
-                        }, {
-                            name: "SHA256SUMS.txt",
-                            browser_download_url: sumUrl
-                        }]
-                    }]);
-                    return Promise.resolve(new Response(body, {
+                    return Promise.resolve(new Response("[]", {
                         status: 200,
                         headers: { "Content-Type": "application/json" }
                     }));
                 }
-                if (text.indexOf("SHA256SUMS.txt") !== -1) {
-                    const wrong = "0000000000000000000000000000000000000000000000000000000000000000  Phoenix-setup.exe\n";
-                    return Promise.resolve(new Response(wrong, { status: 200 }));
-                }
-                if (text.indexOf("Phoenix-setup.exe") !== -1) {
-                    return Promise.resolve(new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
-                }
                 return original.call(window, url, options);
             };
         });
-        await page.evaluate(function () {
-            const items = document.querySelectorAll("a");
-            for (let i = 0; i < items.length; i++) {
-                if (items[i].textContent.indexOf("Check for Updates") !== -1) {
-                    items[i].click();
-                    return;
-                }
-            }
-        });
-        await page.getByRole("button", { name: "Install now" }).click();
-        await page.getByText("The new Phoenix did not match its checksum. It was not installed.").waitFor({ timeout: 20000 });
-        await shot(page, "10-checksum.png");
+        await openCheckForUpdates(page);
+        await page.getByText("You have the latest version").waitFor({ timeout: 20000 });
+        const latestText = await page.locator(".dialog-message").last().innerText();
+        console.log("Latest notice " + latestText);
+        await shot(page, "11-latest.png");
+        if (latestText.indexOf("You have the latest version") === -1 ||
+                latestText.indexOf("Build " + buildNumber) === -1) {
+            throw new Error("The latest notice did not name build " + buildNumber);
+        }
         await page.locator("button[data-button-id='ok']").last().click();
-        record("A checksum that does not match is refused", true, "");
+        record("Check for updates says this is the latest build", true, buildNumber);
+
+        await page.evaluate(function () {
+            window.__phoenixUpdateMode = "good";
+        });
+        await openCheckForUpdates(page);
+        await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
+        await page.getByRole("button", { name: "Install now" }).waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Later" }).waitFor({ timeout: 5000 });
+        await shot(page, "08-update-notice.png");
+        await page.getByRole("button", { name: "Install now" }).click();
+        await page.getByText("Downloaded").waitFor({ timeout: 20000 });
+        await shot(page, "12-download.png");
+        record("A newer build shows the update notice", true, "");
+        const launched = await waitForMarker(markerSetup.marker);
+        if (launched.indexOf("ok") === -1) {
+            throw new Error("The installer did not start");
+        }
+        let stillOpen = true;
+        for (let i = 0; i < 20; i++) {
+            stillOpen = await page.evaluate(function () {
+                return true;
+            }).catch(function () {
+                return false;
+            });
+            if (!stillOpen) {
+                break;
+            }
+            await sleep(300);
+        }
+        if (stillOpen) {
+            throw new Error("Phoenix stayed open after the installer started");
+        }
+        record("Install now downloads the setup and Phoenix closes", true, "");
         exitCode = 0;
     } catch (err) {
         console.error(err);
