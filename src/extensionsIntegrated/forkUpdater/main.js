@@ -529,6 +529,9 @@ define(function (require, exports, module) {
             return;
         }
         started = true;
+        window.__phoenixCheckForUpdates = function () {
+            return check(true);
+        };
         CommandManager.register(Strings.FORK_CHECK_FOR_UPDATES, Commands.HELP_CHECK_UPDATES, function () {
             check(true);
         }, { supportsDesignMode: true });

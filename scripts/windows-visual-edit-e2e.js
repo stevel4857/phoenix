@@ -1053,20 +1053,14 @@ async function main() {
 
         const goodCheck = await page.evaluate(function () {
             window.__phoenixUpdateMode = "good";
-            const CommandManager = brackets.getModule("command/CommandManager");
-            CommandManager.execute("help.checkUpdates");
-            return window.__phoenixUpdateMode;
-        });
-        console.log("Good check mode " + goodCheck);
-        await sleep(1500);
-        const dialogDump = await page.evaluate(function () {
-            const found = [];
-            document.querySelectorAll(".dialog-title, .dialog-message").forEach(function (el) {
-                found.push((el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90));
+            if (!window.__phoenixCheckForUpdates) {
+                return "missing";
+            }
+            return window.__phoenixCheckForUpdates().then(function () {
+                return (window.__phoenixFetchLog || []).join(",");
             });
-            return found.join(" || ") + " fetch " + (window.__phoenixFetchLog || []).join(",");
         });
-        console.log("Dialogs " + dialogDump);
+        console.log("Good check " + goodCheck);
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
         await page.getByRole("button", { name: "Install now" }).waitFor({ timeout: 5000 });
         await page.getByRole("button", { name: "Later" }).waitFor({ timeout: 5000 });
