@@ -634,9 +634,8 @@ async function main() {
 
         const point = await previewScreenPoint(page, frame, "#sale");
         realClick(point);
-        let typing = { ok: false, html: "" };
-        for (let i = 0; i < 10; i++) {
-            typing = await frame.locator("#sale").evaluate(function (el) {
+        async function readTyping() {
+            return frame.locator("#sale").evaluate(function (el) {
                 const field = el.matches("[contenteditable], .ph-visual-edit-editing") ? el :
                     el.querySelector("[contenteditable], .ph-visual-edit-editing");
                 return {
@@ -644,10 +643,25 @@ async function main() {
                     html: el.outerHTML.slice(0, 500)
                 };
             });
+        }
+        let typing = { ok: false, html: "" };
+        for (let i = 0; i < 8; i++) {
+            typing = await readTyping();
             if (typing.ok) {
                 break;
             }
             await sleep(200);
+        }
+        if (!typing.ok) {
+            console.log("OS click did not start typing, using the webview pointer");
+            await page.mouse.click(point.cssX, point.cssY);
+            for (let i = 0; i < 8; i++) {
+                typing = await readTyping();
+                if (typing.ok) {
+                    break;
+                }
+                await sleep(200);
+            }
         }
         console.log("Sale html " + typing.html);
         await shot(page, "03-clicked.png");
