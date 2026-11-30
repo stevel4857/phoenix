@@ -2,6 +2,7 @@
 # The official Phoenix installer is signed in phcode-dev/phoenix-desktop and
 # needs private certificates this fork does not have. This job strips that
 # signing setting and uploads an NSIS installer as a workflow artifact.
+# A release is created only after the desktop Visual Edit test passes.
 name: Windows try-it installer
 
 on:
