@@ -73,23 +73,28 @@ function allowDebugPort() {
     const args = "--remote-debugging-port=" + debugPort +
         " --remote-allow-origins=* --edge-webview-disable-mojo-ipcz " +
         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateSandboxedIframes";
-    execFileSync("powershell.exe", [
-        "-NoProfile",
-        "-Command",
-        "$value = $env:PHOENIX_E2E_WEBVIEW_ARGS; " +
-        "$key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; " +
-        "New-Item -Path $key -Force | Out-Null; " +
-        "foreach ($name in @('*', 'PhoenixCode.exe', 'Phoenix Code Experimental Build.exe', 'io.phcode.dev')) { " +
-        "  Set-ItemProperty -Path $key -Name $name -Value $value -Type String " +
-        "}; " +
-        "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force | Out-Null; " +
-        "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' " +
-        "-Name 'RemoteDebuggingAllowed' -Value 1 -Type DWord; " +
-        "Get-ItemProperty $key | Format-List | Out-String"
-    ], {
+    const scriptPath = path.join(os.tmpdir(), "phoenix-webview-policy.ps1");
+    const script = [
+        "$value = $env:PHOENIX_E2E_WEBVIEW_ARGS",
+        "$base = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'",
+        "reg delete 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2' /v AdditionalBrowserArguments /f",
+        "reg add $base /f",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "reg add $base /v '*' /t REG_SZ /d \"$value\" /f",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "reg add $base /v PhoenixCode.exe /t REG_SZ /d \"$value\" /f",
+        "reg add $base /v 'Phoenix Code Experimental Build.exe' /t REG_SZ /d \"$value\" /f",
+        "reg add $base /v io.phcode.dev /t REG_SZ /d \"$value\" /f",
+        "reg add 'HKLM\\Software\\Policies\\Microsoft\\Edge' /v RemoteDebuggingAllowed /t REG_DWORD /d 1 /f",
+        "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "reg query $base"
+    ].join("\r\n");
+    fs.writeFileSync(scriptPath, script);
+    const listed = execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath], {
         encoding: "utf8",
         env: Object.assign({}, process.env, { PHOENIX_E2E_WEBVIEW_ARGS: args })
     });
+    console.log(listed);
     console.log("WebView debug policy set");
 }
 
