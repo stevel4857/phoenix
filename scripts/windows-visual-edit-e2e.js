@@ -1044,10 +1044,13 @@ async function main() {
         await sleep(400);
         record("Check for updates says this is the latest build", true, buildNumber);
 
-        await page.evaluate(function () {
+        const goodCheck = await page.evaluate(function () {
             window.__phoenixUpdateMode = "good";
+            const CommandManager = brackets.getModule("command/CommandManager");
+            CommandManager.execute("help.checkUpdates");
+            return window.__phoenixUpdateMode;
         });
-        await openCheckForUpdates(page);
+        console.log("Good check mode " + goodCheck);
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
         await page.getByRole("button", { name: "Install now" }).waitFor({ timeout: 5000 });
         await page.getByRole("button", { name: "Later" }).waitFor({ timeout: 5000 });
