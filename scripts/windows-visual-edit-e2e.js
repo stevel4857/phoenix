@@ -173,6 +173,18 @@ async function shot(page, name) {
 }
 
 /**
+ * Visual Edit changes the open document. Write that document to disk.
+ * @param {import('playwright-core').Page} page
+ */
+async function saveEditor(page) {
+    await page.evaluate(function () {
+        const CommandManager = brackets.getModule("command/CommandManager");
+        const Commands = brackets.getModule("command/Commands");
+        CommandManager.execute(Commands.FILE_SAVE);
+    });
+}
+
+/**
  * @param {string} filePath
  * @param {function(string): boolean} ready
  * @return {Promise<string>}
@@ -384,6 +396,7 @@ async function main() {
         await heading.press("Control+a");
         await heading.pressSequentially("Land and homes");
         await heading.press("Enter");
+        await saveEditor(page);
         const edited = await waitForFile(pageFile, function (text) {
             return text.indexOf("Land and homes") !== -1;
         });
@@ -397,6 +410,7 @@ async function main() {
         await frame.getByRole("button", { name: "Drag" }).dragTo(frame.locator("#card-a"), {
             targetPosition: { x: 24, y: 8 }
         });
+        await saveEditor(page);
         const moved = await waitForFile(pageFile, function (text) {
             return text.indexOf('id="card-b"') !== -1 &&
                 text.indexOf('id="card-b"') < text.indexOf('id="card-a"');
@@ -409,6 +423,7 @@ async function main() {
 
         await frame.locator("#hero").click();
         await frame.getByRole("button", { name: "Replace image" }).click();
+        await saveEditor(page);
         const replaced = await waitForFile(pageFile, function (text) {
             return text.indexOf("incoming.png") !== -1;
         });
@@ -421,6 +436,7 @@ async function main() {
         const alt = frame.locator("label", { hasText: "Alt text" }).locator("input");
         await alt.fill("Front porch");
         await alt.press("Enter");
+        await saveEditor(page);
         const described = await waitForFile(pageFile, function (text) {
             return text.indexOf("Front porch") !== -1;
         });
