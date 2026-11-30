@@ -471,6 +471,8 @@ async function main() {
         }
         await frame.locator("#hero[data-brackets-id]").waitFor({ timeout: 20000 });
         await frame.locator("#hero").evaluate(function (el) {
+            // The drag consumes the next click so the drop is not a new selection.
+            el.click();
             el.click();
         });
         const chip = await frame.locator(".ph-visual-edit-tag").innerText().catch(function () {
