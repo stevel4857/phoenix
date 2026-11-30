@@ -110,7 +110,10 @@ function logDesktopState() {
             "Get-Process | Where-Object { $_.ProcessName -match 'Phoenix|msedgewebview' } | " +
             "Select-Object ProcessName, Id | Format-Table | Out-String; " +
             "Write-Output '--- port 9222 ---'; " +
-            "(netstat -ano | Select-String ':9222' | Out-String)"
+            "(netstat -ano | Select-String ':9222' | Out-String); " +
+            "Write-Output '--- webview command ---'; " +
+            "Get-CimInstance Win32_Process -Filter \"Name = 'msedgewebview2.exe'\" | " +
+            "ForEach-Object { $_.CommandLine }"
         ], { encoding: "utf8" });
         console.log(report);
     } catch (err) {
@@ -241,6 +244,8 @@ async function main() {
 
     const launchEnv = Object.assign({}, process.env);
     delete launchEnv.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+    launchEnv.PHOENIX_E2E_WEBVIEW_ARGS = "--remote-debugging-port=" + debugPort +
+        " --remote-allow-origins=* --edge-webview-disable-mojo-ipcz";
     const app = spawn(launchExe, [work], {
         stdio: "ignore",
         env: launchEnv

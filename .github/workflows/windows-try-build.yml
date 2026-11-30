@@ -20,6 +20,7 @@ on:
       - scripts/setup-dev.js
       - scripts/windows-visual-edit-e2e.js
       - scripts/windows-webview-args.js
+      - scripts/patch-wry-debug-port.js
       - test/fixtures/visual-edit-desktop/**
 
 jobs:
@@ -59,7 +60,12 @@ jobs:
           npm run release:dev
 
       - name: Clone the public desktop shell
-        run: git clone --depth 1 https://github.com/phcode-dev/phoenix-desktop.git phoenix-desktop
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/phcode-dev/phoenix-desktop.git phoenix-desktop
+          git clone --depth 1 --branch wry-v0.24.10 https://github.com/tauri-apps/wry.git wry-src
+          node phoenix/scripts/patch-wry-debug-port.js wry-src/src/webview/webview2/mod.rs
+          Add-Content -Path phoenix-desktop/src-tauri/Cargo.toml -Value "`n[patch.crates-io]`nwry = { path = `"../../wry-src`" }"
 
       - name: Turn off code signing for this unsigned fork build
         run: |
