@@ -927,9 +927,11 @@ async function main() {
                     headers: { "Content-Type": "application/json" }
                 }));
             };
+            window.__phoenixInvokeLog = [];
             window.__TAURI__.invoke = function (cmd, args) {
                 const mode = window.__phoenixUpdateMode || "good";
                 const info = window.__phoenixSetup;
+                window.__phoenixInvokeLog.push(String(cmd) + " " + mode);
                 if (cmd === "download_fork_text") {
                     const digest = mode === "checksum"
                         ? "0000000000000000000000000000000000000000000000000000000000000000"
@@ -958,7 +960,6 @@ async function main() {
                         }
                     }
                     if (mode === "checksum") {
-                        report(total);
                         return Promise.resolve(info.checksum);
                     }
                     report(Math.max(1, Math.floor(total / 2)));
@@ -996,6 +997,15 @@ async function main() {
         });
         await openCheckForUpdates(page);
         await page.getByRole("button", { name: "Install now" }).click();
+        await sleep(1500);
+        const checksumNote = await page.locator(".dialog-message").last().innerText().catch(function () {
+            return "";
+        });
+        const invokeLog = await page.evaluate(function () {
+            return (window.__phoenixInvokeLog || []).join(" | ");
+        });
+        console.log("Checksum dialog " + checksumNote);
+        console.log("Invoke log " + invokeLog);
         await page.getByText("The new Phoenix did not match its checksum. It was not installed.").waitFor({ timeout: 20000 });
         await page.getByText("You can download it from the release page.").waitFor({ timeout: 5000 });
         await shot(page, "10-checksum.png");
