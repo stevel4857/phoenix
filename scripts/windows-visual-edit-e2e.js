@@ -1,12 +1,15 @@
 /*
  * Drives the built Windows desktop app through Visual Edit.
- * tauri-driver launches Phoenix and exposes it to WebDriver.
+ * The app is started with a WebView debug port and Playwright attaches to it.
+ * On a GitHub runner the process is elevated, so WebView2 ignores the usual
+ * environment variable. The machine policy below is set only for this job.
  */
 const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
+const http = require("http");
 const os = require("os");
 const path = require("path");
-const { Builder, By, Key, until } = require("selenium-webdriver");
+const { chromium } = require("playwright-core");
 
 const repoRoot = path.resolve(__dirname, "..");
 const fixtureSource = path.join(repoRoot, "test", "fixtures", "visual-edit-desktop");
@@ -15,6 +18,7 @@ const shotDir = process.env.PHOENIX_E2E_SHOTS
     : path.join(repoRoot, "test-results", "visual-edit-desktop");
 const exePath = process.env.PHOENIX_E2E_EXE;
 const summaryPath = process.env.GITHUB_STEP_SUMMARY || "";
+const debugPort = 9222;
 const steps = [];
 
 /**
@@ -25,6 +29,16 @@ const steps = [];
 function record(name, ok, detail) {
     steps.push({ name: name, ok: ok, detail: detail || "" });
     console.log((ok ? "PASS " : "FAIL ") + name + (detail ? " " + detail : ""));
+}
+
+/**
+ * @param {number} ms
+ * @return {Promise<void>}
+ */
+function sleep(ms) {
+    return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+    });
 }
 
 /**
@@ -52,85 +66,77 @@ function longPath(folder) {
 }
 
 /**
- * Edge writes DevToolsActivePort inside EBWebView, then looks beside that folder.
- * @param {string} folder
+ * Elevated WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+ * This policy is the channel it still honors. It is set on the test machine only.
  */
-function hoistDevToolsPort(folder) {
-    if (!folder || !fs.existsSync(folder)) {
-        return;
-    }
-    const stack = [folder];
-    while (stack.length) {
-        const current = stack.pop();
-        let entries = [];
-        try {
-            entries = fs.readdirSync(current, { withFileTypes: true });
-        } catch (err) {
-            continue;
-        }
-        entries.forEach(function (entry) {
-            const full = path.join(current, entry.name);
-            if (entry.isDirectory()) {
-                stack.push(full);
-                return;
-            }
-            if (entry.name !== "DevToolsActivePort") {
-                return;
-            }
-            const parentName = path.basename(current).toLowerCase();
-            if (parentName !== "ebwebview") {
-                return;
-            }
-            const dest = path.join(path.dirname(current), "DevToolsActivePort");
-            if (!fs.existsSync(dest)) {
-                fs.copyFileSync(full, dest);
-                console.log("Copied DevToolsActivePort to " + dest);
-            }
-        });
-    }
-}
-
-/**
- * @param {string} userData
- */
-function hoistKnownPorts(userData) {
-    hoistDevToolsPort(userData);
-    let entries = [];
-    try {
-        entries = fs.readdirSync(os.tmpdir(), { withFileTypes: true });
-    } catch (err) {
-        return;
-    }
-    entries.forEach(function (entry) {
-        if (!entry.isDirectory()) {
-            return;
-        }
-        const name = entry.name.toLowerCase();
-        if (name.indexOf("scoped_dir") === 0 || name.indexOf("edge") !== -1 ||
-                name.indexOf("webview") !== -1) {
-            hoistDevToolsPort(path.join(os.tmpdir(), entry.name));
-        }
+function allowDebugPort() {
+    const args = "--remote-debugging-port=" + debugPort +
+        " --remote-allow-origins=* --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IsolateSandboxedIframes";
+    execFileSync("powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        "$args = $env:PHOENIX_E2E_WEBVIEW_ARGS; " +
+        "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2' -Force | Out-Null; " +
+        "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2' " +
+        "-Name 'AdditionalBrowserArguments' -Value $args -Type String; " +
+        "New-Item -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' -Force | Out-Null; " +
+        "Set-ItemProperty -Path 'HKLM:\\Software\\Policies\\Microsoft\\Edge' " +
+        "-Name 'RemoteDebuggingAllowed' -Value 1 -Type DWord"
+    ], {
+        env: Object.assign({}, process.env, { PHOENIX_E2E_WEBVIEW_ARGS: args })
     });
+    console.log("WebView debug policy set");
 }
 
 /**
- * @param {number} ms
- * @return {Promise<void>}
+ * @return {Promise<boolean>}
  */
-function sleep(ms) {
+function portOpen() {
     return new Promise(function (resolve) {
-        setTimeout(resolve, ms);
+        const req = http.get("http://127.0.0.1:" + debugPort + "/json/version", function (res) {
+            res.resume();
+            resolve(res.statusCode === 200);
+        });
+        req.on("error", function () {
+            resolve(false);
+        });
+        req.setTimeout(1000, function () {
+            req.destroy();
+            resolve(false);
+        });
     });
 }
 
 /**
- * @param {import('selenium-webdriver').WebDriver} driver
+ * @param {import('playwright-core').Browser} browser
+ * @return {Promise<import('playwright-core').Page>}
+ */
+async function pickPage(browser) {
+    for (let i = 0; i < 90; i++) {
+        const contexts = browser.contexts();
+        for (let c = 0; c < contexts.length; c++) {
+            const pages = contexts[c].pages();
+            for (let p = 0; p < pages.length; p++) {
+                const count = await pages[p].locator("#project-files-container").count().catch(function () {
+                    return 0;
+                });
+                if (count) {
+                    return pages[p];
+                }
+            }
+        }
+        await sleep(1000);
+    }
+    throw new Error("Phoenix window did not show the project");
+}
+
+/**
+ * @param {import('playwright-core').Page} page
  * @param {string} name
  */
-async function shot(driver, name) {
+async function shot(page, name) {
     fs.mkdirSync(shotDir, { recursive: true });
-    const image = await driver.takeScreenshot();
-    fs.writeFileSync(path.join(shotDir, name), Buffer.from(image, "base64"));
+    await page.screenshot({ path: path.join(shotDir, name) });
 }
 
 /**
@@ -153,15 +159,15 @@ async function waitForFile(filePath, ready) {
 }
 
 /**
- * @param {import('selenium-webdriver').WebDriver} driver
+ * @param {import('playwright-core').Page} page
  */
-async function dismissNotices(driver) {
-    const skips = await driver.findElements(By.css("button.visual-edit-setup-skip"));
-    if (skips.length) {
-        await skips[0].click();
+async function dismissNotices(page) {
+    const skips = page.locator("button.visual-edit-setup-skip");
+    if (await skips.count()) {
+        await skips.first().click().catch(function () {});
         await sleep(400);
     }
-    await driver.executeScript(function () {
+    await page.evaluate(function () {
         const popup = document.querySelector("#healthdata-firstlaunch-popup");
         if (popup) {
             popup.remove();
@@ -200,69 +206,51 @@ async function main() {
     fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
     const launchExe = path.join(path.dirname(exePath), "PhoenixCode.exe");
     fs.copyFileSync(exePath, launchExe);
-    const userData = path.join(work, "webview-data");
-    fs.mkdirSync(userData, { recursive: true });
     console.log("Launching " + launchExe);
     console.log("Project " + work);
+    allowDebugPort();
 
-    const tauriDriver = spawn("tauri-driver", [], { stdio: "inherit" });
-    await sleep(1500);
-    let driver = null;
+    const app = spawn(launchExe, [work], {
+        stdio: "ignore",
+        env: Object.assign({}, process.env, {
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debugPort + " --remote-allow-origins=*"
+        })
+    });
+    let browser = null;
+    let page = null;
     let exitCode = 1;
-    const portCopy = setInterval(function () {
-        hoistKnownPorts(userData);
-    }, 200);
     try {
-        driver = await new Builder()
-            .usingServer("http://127.0.0.1:4444/")
-            .withCapabilities({
-                browserName: "wry",
-                "tauri:options": {
-                    application: launchExe,
-                    args: [work],
-                    // tauri-driver 0.1.5 turns a missing value into null, and Edge
-                    // rejects that. An empty object is a valid WebView2 option.
-                    // userDataFolder lets this test move the debug port file.
-                    webviewOptions: {
-                        userDataFolder: userData
-                    }
-                }
-            })
-            .build();
-        clearInterval(portCopy);
-        try {
-            await driver.manage().window().setRect({ x: 0, y: 0, width: 1440, height: 900 });
-        } catch (err) {
-            console.log("Window size was left at the default");
+        let opened = false;
+        for (let i = 0; i < 90; i++) {
+            if (await portOpen()) {
+                opened = true;
+                break;
+            }
+            await sleep(1000);
         }
-        await driver.wait(until.elementLocated(By.css("#project-files-container")), 90000);
-        await dismissNotices(driver);
+        if (!opened) {
+            throw new Error("Phoenix did not open a debug port");
+        }
+        browser = await chromium.connectOverCDP("http://127.0.0.1:" + debugPort);
+        page = await pickPage(browser);
+        await dismissNotices(page);
         await sleep(1000);
-        await dismissNotices(driver);
-        await shot(driver, "01-opened.png");
+        await dismissNotices(page);
+        await shot(page, "01-opened.png");
         record("Phoenix opened the sample folder", true, "");
 
-        const fileLink = await driver.wait(
-            until.elementLocated(By.xpath("//div[@id='project-files-container']//a[contains(.,'index.html')]")),
-            30000
-        );
-        await fileLink.click();
-        await driver.findElement(By.css("#toolbar-go-live")).click();
-        const preview = await driver.wait(until.elementLocated(By.css("#panel-live-preview-frame")), 30000);
-        await driver.switchTo().frame(preview);
-        await driver.wait(until.elementLocated(By.css("#sale")), 90000);
-        await driver.switchTo().defaultContent();
-        await driver.findElement(By.css("#visualEditToggleButton")).click();
-        await driver.switchTo().frame(preview);
-        await driver.wait(until.elementLocated(By.css(".ph-visual-edit-mode")), 20000);
-        await driver.switchTo().defaultContent();
-        await shot(driver, "02-preview.png");
+        await page.locator("#project-files-container a", { hasText: "index.html" }).first().click();
+        await page.locator("#toolbar-go-live").click();
+        const frame = page.frameLocator("#panel-live-preview-frame");
+        await frame.locator("#sale").waitFor({ timeout: 90000 });
+        await page.locator("#visualEditToggleButton").click();
+        await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
+        await shot(page, "02-preview.png");
         record("Live Preview and Visual Edit are on", true, "");
 
-        await driver.switchTo().frame(preview);
-        await driver.findElement(By.css("#sale")).click();
-        await driver.wait(until.elementLocated(By.xpath("//button[normalize-space()='Edit text']")), 15000);
-        const layout = await driver.executeScript(function () {
+        await frame.locator("#sale").click();
+        await frame.getByRole("button", { name: "Edit text" }).waitFor({ timeout: 15000 });
+        const layout = await frame.locator("body").evaluate(function () {
             const heading = document.querySelector("#sale").getBoundingClientRect();
             const bar = document.querySelector(".ph-visual-edit-bar");
             const margin = document.querySelector(".ph-visual-edit-margin");
@@ -277,8 +265,7 @@ async function main() {
                 marginPointer: marginStyle ? marginStyle.pointerEvents : ""
             };
         });
-        await driver.switchTo().defaultContent();
-        await shot(driver, "03-selected.png");
+        await shot(page, "03-selected.png");
         if (layout.covers || layout.barHidden) {
             throw new Error("The toolbar covers the heading or is hidden: " + JSON.stringify(layout));
         }
@@ -287,83 +274,66 @@ async function main() {
         }
         record("The selection chrome does not cover the heading", true, "");
 
-        await driver.switchTo().frame(preview);
-        const heading = await driver.findElement(By.css("#sale"));
-        await driver.findElement(By.xpath("//button[normalize-space()='Edit text']")).click();
+        const heading = frame.locator("#sale");
+        await frame.getByRole("button", { name: "Edit text" }).click();
         await heading.click();
-        await heading.sendKeys(Key.CONTROL, "a");
-        await heading.sendKeys("Land and homes");
-        await heading.sendKeys(Key.ENTER);
+        await heading.press("Control+a");
+        await heading.pressSequentially("Land and homes");
+        await heading.press("Enter");
         const edited = await waitForFile(pageFile, function (text) {
             return text.indexOf("Land and homes") !== -1;
         });
-        await driver.switchTo().defaultContent();
-        await shot(driver, "04-text-edited.png");
+        await shot(page, "04-text-edited.png");
         if (edited.indexOf("Land and homes") === -1) {
             throw new Error("The heading text was not saved");
         }
         record("Typing changed the heading in the file", true, "");
 
-        await driver.switchTo().frame(preview);
-        await driver.findElement(By.css("#card-b")).click();
-        const handle = await driver.findElement(By.xpath("//button[normalize-space()='Drag']"));
-        const card = await driver.findElement(By.css("#card-a"));
-        await driver.actions({ async: true })
-            .move({ origin: handle })
-            .press()
-            .move({ origin: card, x: 20, y: 6 })
-            .release()
-            .perform();
+        await frame.locator("#card-b").click();
+        await frame.getByRole("button", { name: "Drag" }).dragTo(frame.locator("#card-a"), {
+            targetPosition: { x: 24, y: 8 }
+        });
         const moved = await waitForFile(pageFile, function (text) {
             return text.indexOf('id="card-b"') !== -1 &&
                 text.indexOf('id="card-b"') < text.indexOf('id="card-a"');
         });
-        await driver.switchTo().defaultContent();
-        await shot(driver, "05-dragged.png");
+        await shot(page, "05-dragged.png");
         if (moved.indexOf('id="card-b"') > moved.indexOf('id="card-a"')) {
             throw new Error("The card order was not saved");
         }
         record("Drag saved the new card order", true, "");
 
-        await driver.switchTo().frame(preview);
-        await driver.findElement(By.css("#hero")).click();
-        await driver.findElement(By.xpath("//button[normalize-space()='Replace image']")).click();
+        await frame.locator("#hero").click();
+        await frame.getByRole("button", { name: "Replace image" }).click();
         const replaced = await waitForFile(pageFile, function (text) {
             return text.indexOf("incoming.png") !== -1;
         });
-        await driver.switchTo().defaultContent();
-        await shot(driver, "06-image.png");
+        await shot(page, "06-image.png");
         if (replaced.indexOf("incoming.png") === -1) {
             throw new Error("The image address was not saved");
         }
         record("Replace image saved the new picture", true, "");
 
-        await driver.switchTo().frame(preview);
-        const alt = await driver.findElement(By.xpath("//label[contains(.,'Alt text')]//input"));
-        await alt.clear();
-        await alt.sendKeys("Front porch", Key.ENTER);
+        const alt = frame.locator("label", { hasText: "Alt text" }).locator("input");
+        await alt.fill("Front porch");
+        await alt.press("Enter");
         const described = await waitForFile(pageFile, function (text) {
             return text.indexOf("Front porch") !== -1;
         });
-        await driver.switchTo().defaultContent();
-        await shot(driver, "07-alt.png");
+        await shot(page, "07-alt.png");
         if (described.indexOf("Front porch") === -1) {
             throw new Error("The alt text was not saved");
         }
         record("Alt text was saved", true, "");
 
-        const helpShown = await driver.executeScript(function () {
-            const item = document.querySelector("#help-menu");
-            if (!item) {
-                return false;
-            }
+        const helpShown = await page.locator("#help-menu").evaluate(function (item) {
             return getComputedStyle(item).display !== "none";
         });
         if (!helpShown) {
-            await driver.findElement(By.css("#hamburger-menu .hamburger-toggle")).click();
+            await page.locator("#hamburger-menu .hamburger-toggle").click();
             await sleep(300);
         }
-        await driver.executeScript(function () {
+        await page.evaluate(function () {
             const original = window.fetch;
             window.fetch = function (url, options) {
                 if (String(url).indexOf("api.github.com/repos/stevel4857/phoenix/releases") !== -1) {
@@ -383,28 +353,28 @@ async function main() {
                 return original.call(window, url, options);
             };
         });
-        await driver.findElement(By.css("#help-menu > a")).click();
-        await driver.findElement(By.xpath("//li[@id='help-menu']//a[contains(.,'Check for Updates')]")).click();
-        await driver.wait(until.elementLocated(By.xpath("//*[contains(.,'A new version of Phoenix is ready')]")), 20000);
-        await shot(driver, "08-update-notice.png");
-        await driver.findElement(By.xpath("//button[normalize-space()='Later']")).click();
+        await page.locator("#help-menu > a").click();
+        await page.locator("#help-menu a", { hasText: "Check for Updates" }).click();
+        await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
+        await shot(page, "08-update-notice.png");
+        await page.getByRole("button", { name: "Later" }).click();
         record("A newer build shows the update notice", true, "");
         exitCode = 0;
     } catch (err) {
-        clearInterval(portCopy);
         console.error(err);
-        hoistKnownPorts(userData);
         record("Desktop test", false, err && err.message ? err.message : String(err));
-        if (driver) {
-            await shot(driver, "99-failed.png").catch(function () {});
+        if (page) {
+            await shot(page, "99-failed.png").catch(function () {});
         }
     } finally {
-        clearInterval(portCopy);
         writeSummary(exitCode);
-        if (driver) {
-            await driver.quit().catch(function () {});
+        if (browser) {
+            await browser.close().catch(function () {});
         }
-        spawn("taskkill", ["/F", "/IM", "tauri-driver.exe"], { stdio: "ignore" });
+        if (app && !app.killed) {
+            app.kill();
+        }
+        spawn("taskkill", ["/F", "/IM", "PhoenixCode.exe"], { stdio: "ignore" });
         spawn("taskkill", ["/F", "/IM", "Phoenix Code Experimental Build.exe"], { stdio: "ignore" });
     }
     process.exit(exitCode);

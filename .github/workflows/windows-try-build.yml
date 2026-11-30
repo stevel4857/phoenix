@@ -72,24 +72,10 @@ jobs:
       - name: Install the desktop test driver
         shell: pwsh
         run: |
-          rustup toolchain install 1.88.0 --profile minimal
-          cargo +1.88.0 install tauri-driver --version 0.1.5
-          $edgeExe = @(
-            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $edgeExe) { throw "Microsoft Edge was not found" }
-          $edge = (Get-Item $edgeExe).VersionInfo.ProductVersion.Trim()
-          Write-Host "Edge version $edge"
-          $zip = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
-          Invoke-WebRequest "https://msedgedriver.microsoft.com/$edge/edgedriver_win64.zip" -OutFile $zip
-          $dest = Join-Path $env:RUNNER_TEMP "edgedriver"
-          Expand-Archive $zip -DestinationPath $dest -Force
-          Add-Content $env:GITHUB_PATH $dest
           New-Item -ItemType Directory -Force -Path e2e-driver | Out-Null
           Set-Location e2e-driver
           npm init -y | Out-Null
-          npm install selenium-webdriver@4.8.2 --silent
+          npm install playwright-core@1.64.1 --silent
 
       - name: Test Visual Edit in the desktop app
         shell: pwsh
