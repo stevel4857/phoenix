@@ -78,9 +78,10 @@ jobs:
             "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $edgeExe) { throw "Microsoft Edge was not found" }
-          $edge = (Get-Item $edgeExe).VersionInfo.ProductVersion
+          $edge = (Get-Item $edgeExe).VersionInfo.ProductVersion.Trim()
+          Write-Host "Edge version $edge"
           $zip = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
-          Invoke-WebRequest "https://msedgedriver.azureedge.net/$edge/edgedriver_win64.zip" -OutFile $zip
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$edge/edgedriver_win64.zip" -OutFile $zip
           $dest = Join-Path $env:RUNNER_TEMP "edgedriver"
           Expand-Archive $zip -DestinationPath $dest -Force
           Add-Content $env:GITHUB_PATH $dest
