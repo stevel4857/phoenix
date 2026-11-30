@@ -216,6 +216,10 @@ async function settleTour(page) {
  */
 async function dismissNotices(page) {
     for (let i = 0; i < 8; i++) {
+        const next = page.locator(".phoenix-tour-btn");
+        if (await next.count()) {
+            await next.first().click({ force: true, timeout: 1000 }).catch(function () {});
+        }
         await page.evaluate(function () {
             const popup = document.querySelector("#healthdata-firstlaunch-popup");
             if (popup) {
@@ -229,11 +233,12 @@ async function dismissNotices(page) {
         const skip = page.locator("button.visual-edit-setup-skip");
         if (await skip.count()) {
             await skip.first().click({ force: true, timeout: 2000 }).catch(function () {});
-            await sleep(400);
+            await sleep(300);
         }
-        if (!(await skip.count())) {
+        if (!(await skip.count()) && !(await page.locator(".phoenix-tour-overlay").count())) {
             return;
         }
+        await sleep(300);
     }
 }
 
@@ -306,14 +311,14 @@ async function main() {
         }
         browser = await chromium.connectOverCDP("http://127.0.0.1:" + debugPort);
         page = await pickPage(browser);
-        await dismissNotices(page);
-        await sleep(1000);
+        const fileLink = page.locator("#project-files-container a", { hasText: "index.html" }).first();
+        await fileLink.waitFor({ state: "visible", timeout: 90000 });
         await dismissNotices(page);
         await shot(page, "01-opened.png");
         record("Phoenix opened the sample folder", true, "");
 
         await dismissNotices(page);
-        await page.locator("#project-files-container a", { hasText: "index.html" }).first().click();
+        await fileLink.click({ force: true });
         await page.locator("#toolbar-go-live").click();
         const frame = page.frameLocator("#panel-live-preview-frame");
         await frame.locator("#sale").waitFor({ timeout: 90000 });
