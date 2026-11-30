@@ -86,21 +86,93 @@ define(function (require, exports, module) {
     }
 
     /**
-     * @return {Promise<?{build: number, url: string, name: string}>}
+     * @return {Promise<{release: ?object, problem: string}>}
      */
     function findNewerRelease() {
         return fetch(RELEASES_URL, {
-            headers: { Accept: "application/vnd.github+json" }
+            headers: { Accept: "application/vnd.github+json" },
+            cache: "no-store"
         }).then(function (response) {
-            if (!response.ok) {
+            const finalUrl = response.url || RELEASES_URL;
+            let host = "";
+            try {
+                host = new URL(finalUrl).hostname;
+            } catch (err) {
+                host = "";
+            }
+            if (!response.ok || host !== "api.github.com") {
                 return null;
             }
             return response.json();
         }).then(function (releases) {
-            if (!releases) {
-                return null;
+            if (!Array.isArray(releases)) {
+                return { release: null, problem: "" };
             }
-            return ForkUpdateCheck.pickNewerRelease(localBuild, releases);
+            return ForkUpdateCheck.reviewReleases(localBuild, releases);
+        });
+    }
+
+    /**
+     * Follow a download only while every hop stays on this fork or GitHub's file servers.
+     * @param {string} startUrl
+     * @param {string=} currentUrl
+     * @param {number=} hops
+     * @return {Promise<Response>}
+     */
+    function fetchTrusted(startUrl, currentUrl, hops) {
+        const current = currentUrl || startUrl;
+        const step = hops || 0;
+        if (step > 4) {
+            return Promise.reject(new Error("host"));
+        }
+        if (step === 0 && !ForkUpdateCheck.isRepoAssetUrl(startUrl)) {
+            return Promise.reject(new Error("host"));
+        }
+        return fetch(current, { redirect: "manual", cache: "no-store" }).then(function (response) {
+            if (response.type === "opaqueredirect" || response.status === 0) {
+                return fetch(current, { redirect: "follow", cache: "no-store" }).then(function (followed) {
+                    const finalUrl = followed.url || current;
+                    if (!ForkUpdateCheck.isAllowedFinalUrl(startUrl, finalUrl) || !followed.ok) {
+                        throw new Error(followed.ok ? "host" : "download");
+                    }
+                    return followed;
+                });
+            }
+            if (response.status >= 300 && response.status < 400) {
+                const location = response.headers.get("Location");
+                if (!location) {
+                    throw new Error("host");
+                }
+                const next = new URL(location, current).href;
+                if (!ForkUpdateCheck.isRepoAssetUrl(next) && !ForkUpdateCheck.isCdnUrl(next)) {
+                    throw new Error("host");
+                }
+                return fetchTrusted(startUrl, next, step + 1);
+            }
+            const finalUrl = response.url || current;
+            if (!response.ok) {
+                throw new Error("download");
+            }
+            if (!ForkUpdateCheck.isAllowedFinalUrl(startUrl, finalUrl)) {
+                throw new Error("host");
+            }
+            return response;
+        });
+    }
+
+    /**
+     * @param {ArrayBuffer} bytes
+     * @return {Promise<string>}
+     */
+    function sha256Hex(bytes) {
+        return crypto.subtle.digest("SHA-256", bytes).then(function (digest) {
+            const view = new Uint8Array(digest);
+            let hex = "";
+            for (let i = 0; i < view.length; i++) {
+                const part = view[i].toString(16);
+                hex += part.length === 1 ? "0" + part : part;
+            }
+            return hex;
         });
     }
 
@@ -118,6 +190,24 @@ define(function (require, exports, module) {
      * @param {{url: string, build: number}} release
      * @return {Promise<void>}
      */
+    /**
+     * @param {string} kind
+     * @return {string}
+     */
+    function failureMessage(kind) {
+        if (kind === "host") {
+            return Strings.FORK_UPDATE_UNTRUSTED;
+        }
+        if (kind === "checksum") {
+            return Strings.FORK_UPDATE_CHECKSUM;
+        }
+        return Strings.FORK_UPDATE_FAILED;
+    }
+
+    /**
+     * @param {{url: string, build: number, name: string, checksumUrl: string}} release
+     * @return {Promise<void>}
+     */
     function downloadAndInstall(release) {
         const dialog = Dialogs.showModalDialog(
             DefaultDialogs.DIALOG_ID_INFO,
@@ -126,17 +216,35 @@ define(function (require, exports, module) {
             [],
             false
         );
-        return fetch(release.url).then(function (response) {
-            if (!response.ok) {
-                throw new Error("download");
+        let installerBytes = null;
+        if (!release.checksumUrl) {
+            dialog.close();
+            Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_CHECKSUM);
+            return Promise.resolve();
+        }
+        return fetchTrusted(release.checksumUrl).then(function (response) {
+            return response.text();
+        }).then(function (text) {
+            const expected = ForkUpdateCheck.parseChecksumFile(text, release.name);
+            if (!expected) {
+                throw new Error("checksum");
             }
-            return response.arrayBuffer();
-        }).then(function (bytes) {
+            return fetchTrusted(release.url).then(function (response) {
+                return response.arrayBuffer();
+            }).then(function (bytes) {
+                installerBytes = bytes;
+                return sha256Hex(bytes);
+            }).then(function (actual) {
+                if (!ForkUpdateCheck.hashesEqual(expected, actual)) {
+                    throw new Error("checksum");
+                }
+            });
+        }).then(function () {
             return window.__TAURI__.path.tempDir().then(function (tempDir) {
                 const folder = String(tempDir).replace(/[\\/]+$/, "");
                 const sep = folder.indexOf("\\") !== -1 ? "\\" : "/";
                 const platformPath = folder + sep + "PhoenixForkSetup-" + release.build + ".exe";
-                return writeInstaller(platformPath, bytes).then(function () {
+                return writeInstaller(platformPath, installerBytes).then(function () {
                     return window.__TAURI__.shell.open(platformPath);
                 });
             });
@@ -146,7 +254,8 @@ define(function (require, exports, module) {
         }).catch(function (err) {
             console.error("Fork update could not install", err);
             dialog.close();
-            Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_FAILED);
+            const kind = err && err.message ? err.message : "";
+            Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, failureMessage(kind));
         });
     }
 
@@ -192,18 +301,27 @@ define(function (require, exports, module) {
             return Promise.resolve();
         }
         checking = true;
-        return findNewerRelease().then(function (release) {
+        return findNewerRelease().then(function (review) {
             checking = false;
-            if (!release) {
-                if (manual) {
-                    Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_CURRENT);
+            if (review && review.release) {
+                if (!manual && dismissedUntilNextLaunch()) {
+                    return;
                 }
+                offer(review.release);
                 return;
             }
-            if (!manual && dismissedUntilNextLaunch()) {
+            if (!manual) {
                 return;
             }
-            offer(release);
+            if (review && review.problem === "host") {
+                Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_UNTRUSTED);
+                return;
+            }
+            if (review && review.problem === "checksum") {
+                Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_CHECKSUM);
+                return;
+            }
+            Dialogs.showInfoDialog(Strings.FORK_UPDATE_TITLE, Strings.FORK_UPDATE_CURRENT);
         }).catch(function (err) {
             checking = false;
             console.error("Fork update check failed", err);

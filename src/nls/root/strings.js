@@ -1496,6 +1496,8 @@ define({
     "FORK_UPDATE_DOWNLOADING": "Downloading the new Phoenix. This can take a few minutes.",
     "FORK_UPDATE_FAILED": "The new Phoenix could not be downloaded. Check your internet connection and try again.",
     "FORK_UPDATE_CURRENT": "This copy of Phoenix is the newest one.",
+    "FORK_UPDATE_UNTRUSTED": "The new Phoenix came from a site this app does not trust. It was not installed.",
+    "FORK_UPDATE_CHECKSUM": "The new Phoenix did not match its checksum. It was not installed.",
     "UPDATE_DONE": "Restart to Update {APP_NAME}",
     "UPDATE_RESTART_INSTALL": "Restart to install updates",
     "UPDATE_DOWNLOADING": "Downloading Installer",

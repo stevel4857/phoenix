@@ -1,28 +1,24 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## This fork
 
-| Version | Supported          |
-| ------- | ------------------ |
-| > 1.0   | :white_check_mark: |
-| < 1.0   | :x:                |
+Phoenix on this fork can install a newer Windows setup from GitHub Releases of stevel4857/phoenix. It accepts a setup file only when all of these are true:
 
-## Reporting a Vulnerability
+- The address starts at https://github.com/stevel4857/phoenix/
+- Any redirect ends on that same address, or on objects.githubusercontent.com, or on release-assets.githubusercontent.com
+- The build number is strictly higher than the copy that is running
+- The SHA256SUMS.txt file published with the setup matches the file that was downloaded
 
-If you have found a potential security threat, vulnerability or exploit in Phoenix Code Editor
-or one of its upstream dependencies, please DON’T create a pull-request, DON’T
-file an issue on GitHub, DON’T mention it on Discord and DON’T create a forum thread.
+If any of those checks fail, Phoenix does not run the setup.
 
-Please submit your report via the [GitHub Private Vulnerability Disclosure functionality](https://github.com/phcode-dev/phoenix/security/advisories/new).
+## Reporting a vulnerability
 
-Find out more about the reporting process [here](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability#privately-reporting-a-security-vulnerability).
+If you find a security problem in this fork, do not open a public issue and do not post it in a pull request.
 
-Our team will triage your report and keep you informed about the progress.
-We may ask questions or request further guidance on reproduction of the vulnerability in the comments of the advisory, which will be publicized.
+Report it privately here:
 
-Additionally, we may ask you to independently verify our patch, which will be available in the private advisory branch. Please do not publish your vulnerability during the process or before coordinated public disclosure from our side. We try to adhere to common standards of publication within 90-Days of disclosure.
+https://github.com/stevel4857/phoenix/security/advisories/new
 
-Depending on your decision to accept or deny credit for the vulnerability, you will be publicly attributed to the vulnerability and may be mentioned in our announcements.
+Problems in the upstream Phoenix project that are not about this fork's installer should be reported to the upstream project:
 
-At the current time we do not have the financial ability to reward bounties,
-but in extreme cases will at our discretion consider a reward.
+https://github.com/phcode-dev/phoenix/security/advisories/new

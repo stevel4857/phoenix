@@ -1,8 +1,6 @@
-# Unsigned Windows installer for this fork's current branch.
-# The official Phoenix installer is signed in phcode-dev/phoenix-desktop and
-# needs private certificates this fork does not have. This job strips that
-# signing setting and uploads an NSIS installer as a workflow artifact.
-# A release is created only after the desktop Visual Edit test passes.
+# Unsigned Windows installer for this fork.
+# The release job runs only after the desktop test passes, and only for a
+# push to the protected branch. Pull requests from other repositories are not built.
 name: Windows try-it installer
 
 on:
@@ -10,38 +8,39 @@ on:
   push:
     branches:
       - cursor/visual-edit-live-preview-77a3
-    paths:
-      - .github/workflows/windows-try-build.yml
-      - gulpfile.js/index.js
-      - src/extensions/default/VisualEdit/**
-      - src/extensionsIntegrated/forkUpdater/**
-      - src/utils/ForkUpdateCheck.js
-      - src/fork-build.json
-      - scripts/setup-dev.js
-      - scripts/windows-visual-edit-e2e.js
-      - scripts/windows-webview-args.js
-      - scripts/patch-wry-debug-port.js
-      - test/fixtures/visual-edit-desktop/**
+      - main
+  pull_request:
+    branches:
+      - cursor/visual-edit-live-preview-77a3
+      - main
+
+permissions:
+  contents: read
 
 jobs:
-  windows-installer:
+  windows-test:
+    name: windows-test
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref != 'cursor/visual-edit-live-preview-77a3')
     runs-on: windows-latest
     timeout-minutes: 120
-    permissions:
-      contents: write
     steps:
       - name: Check out this fork as the phoenix folder
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           path: phoenix
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: 1.85.1
 
@@ -102,30 +101,66 @@ jobs:
 
       - name: Save Visual Edit screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: visual-edit-desktop-screenshots
           if-no-files-found: ignore
           path: phoenix/test-results/visual-edit-desktop/**
 
       - name: Upload the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: phoenix-visual-edit-windows
           if-no-files-found: error
           path: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
 
+  windows-release:
+    name: windows-release
+    needs: windows-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/cursor/visual-edit-live-preview-77a3'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the tested setup
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: phoenix-visual-edit-windows
+          path: installer
+
+      - name: Write the checksum
+        id: checksum
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem installer -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "Setup program was not found" }
+          $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLower()
+          $sum = Join-Path $exe.DirectoryName "SHA256SUMS.txt"
+          Set-Content -Path $sum -Value "$hash  $($exe.Name)" -Encoding ascii
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          Write-Host "SHA256 $hash"
+
+      - name: Attest the setup program
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ steps.checksum.outputs.exe }}
+
       - name: Publish the setup on GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: visual-edit-windows-${{ github.run_number }}
           name: Phoenix for Windows build ${{ github.run_number }}
           prerelease: true
           make_latest: true
           fail_on_unmatched_files: true
-          files: phoenix-desktop/src-tauri/target/release/bundle/nsis/*.exe
+          files: |
+            installer/*.exe
+            installer/SHA256SUMS.txt
           body: |
             Windows setup for this fork. Build ${{ github.run_number }}.
-            Phoenix can install a newer build of this fork from GitHub Releases.
+            The SHA256SUMS.txt file is the checksum. Phoenix checks it before installing.
+            This release was published only after the Windows desktop test passed.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
