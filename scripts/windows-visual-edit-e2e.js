@@ -2,7 +2,7 @@
  * Drives the built Windows desktop app through Visual Edit.
  * tauri-driver launches Phoenix and exposes it to WebDriver.
  */
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -25,6 +25,92 @@ const steps = [];
 function record(name, ok, detail) {
     steps.push({ name: name, ok: ok, detail: detail || "" });
     console.log((ok ? "PASS " : "FAIL ") + name + (detail ? " " + detail : ""));
+}
+
+/**
+ * Windows temp paths can stay in short 8.3 form. Phoenix opens the long path.
+ * @param {string} folder
+ * @return {string}
+ */
+function longPath(folder) {
+    try {
+        const listed = execFileSync("powershell.exe", [
+            "-NoProfile",
+            "-Command",
+            "(Get-Item -LiteralPath $env:PHOENIX_E2E_WORK).FullName"
+        ], {
+            encoding: "utf8",
+            env: Object.assign({}, process.env, { PHOENIX_E2E_WORK: folder })
+        }).trim();
+        if (listed && fs.existsSync(listed)) {
+            return listed;
+        }
+    } catch (err) {
+        console.log("Long path lookup failed");
+    }
+    return folder;
+}
+
+/**
+ * Edge writes DevToolsActivePort inside EBWebView, then looks beside that folder.
+ * @param {string} folder
+ */
+function hoistDevToolsPort(folder) {
+    if (!folder || !fs.existsSync(folder)) {
+        return;
+    }
+    const stack = [folder];
+    while (stack.length) {
+        const current = stack.pop();
+        let entries = [];
+        try {
+            entries = fs.readdirSync(current, { withFileTypes: true });
+        } catch (err) {
+            continue;
+        }
+        entries.forEach(function (entry) {
+            const full = path.join(current, entry.name);
+            if (entry.isDirectory()) {
+                stack.push(full);
+                return;
+            }
+            if (entry.name !== "DevToolsActivePort") {
+                return;
+            }
+            const parentName = path.basename(current).toLowerCase();
+            if (parentName !== "ebwebview") {
+                return;
+            }
+            const dest = path.join(path.dirname(current), "DevToolsActivePort");
+            if (!fs.existsSync(dest)) {
+                fs.copyFileSync(full, dest);
+                console.log("Copied DevToolsActivePort to " + dest);
+            }
+        });
+    }
+}
+
+/**
+ * @param {string} userData
+ */
+function hoistKnownPorts(userData) {
+    hoistDevToolsPort(userData);
+    let entries = [];
+    try {
+        entries = fs.readdirSync(os.tmpdir(), { withFileTypes: true });
+    } catch (err) {
+        return;
+    }
+    entries.forEach(function (entry) {
+        if (!entry.isDirectory()) {
+            return;
+        }
+        const name = entry.name.toLowerCase();
+        if (name.indexOf("scoped_dir") === 0 || name.indexOf("edge") !== -1 ||
+                name.indexOf("webview") !== -1) {
+            hoistDevToolsPort(path.join(os.tmpdir(), entry.name));
+        }
+    });
 }
 
 /**
@@ -107,32 +193,43 @@ async function main() {
     }
     fs.mkdirSync(shotDir, { recursive: true });
     let work = fs.mkdtempSync(path.join(os.tmpdir(), "phoenix-visual-edit-"));
-    work = fs.realpathSync(work);
+    work = longPath(work);
     fs.cpSync(fixtureSource, work, { recursive: true });
     const pageFile = path.join(work, "index.html");
     const imageFile = path.join(work, "incoming.png");
     fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
-    console.log("Launching " + exePath);
+    const launchExe = path.join(path.dirname(exePath), "PhoenixCode.exe");
+    fs.copyFileSync(exePath, launchExe);
+    const userData = path.join(work, "webview-data");
+    fs.mkdirSync(userData, { recursive: true });
+    console.log("Launching " + launchExe);
     console.log("Project " + work);
 
     const tauriDriver = spawn("tauri-driver", [], { stdio: "inherit" });
     await sleep(1500);
     let driver = null;
     let exitCode = 1;
+    const portCopy = setInterval(function () {
+        hoistKnownPorts(userData);
+    }, 200);
     try {
         driver = await new Builder()
             .usingServer("http://127.0.0.1:4444/")
             .withCapabilities({
                 browserName: "wry",
                 "tauri:options": {
-                    application: exePath,
+                    application: launchExe,
                     args: [work],
                     // tauri-driver 0.1.5 turns a missing value into null, and Edge
                     // rejects that. An empty object is a valid WebView2 option.
-                    webviewOptions: {}
+                    // userDataFolder lets this test move the debug port file.
+                    webviewOptions: {
+                        userDataFolder: userData
+                    }
                 }
             })
             .build();
+        clearInterval(portCopy);
         try {
             await driver.manage().window().setRect({ x: 0, y: 0, width: 1440, height: 900 });
         } catch (err) {
@@ -294,12 +391,15 @@ async function main() {
         record("A newer build shows the update notice", true, "");
         exitCode = 0;
     } catch (err) {
+        clearInterval(portCopy);
         console.error(err);
+        hoistKnownPorts(userData);
         record("Desktop test", false, err && err.message ? err.message : String(err));
         if (driver) {
             await shot(driver, "99-failed.png").catch(function () {});
         }
     } finally {
+        clearInterval(portCopy);
         writeSummary(exitCode);
         if (driver) {
             await driver.quit().catch(function () {});
