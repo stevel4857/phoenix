@@ -323,6 +323,14 @@ async function main() {
         record("Live Preview and Visual Edit are on", true, "");
         await settleTour(page);
         await frame.locator("#sale").waitFor({ timeout: 20000 });
+        if (!(await frame.locator(".ph-visual-edit-mode").count())) {
+            await page.locator("#visualEditToggleButton").click();
+            await sleep(400);
+            if (!(await frame.locator(".ph-visual-edit-mode").count())) {
+                await page.locator("#visualEditToggleButton").click();
+            }
+            await frame.locator(".ph-visual-edit-mode").waitFor({ timeout: 20000 });
+        }
 
         await frame.locator("#sale").click();
         await frame.getByRole("button", { name: "Edit text" }).waitFor({ timeout: 15000 });
