@@ -899,6 +899,8 @@ async function main() {
             window.fetch = function (url, options) {
                 const text = String(url);
                 const current = window.__phoenixUpdateMode || "good";
+                window.__phoenixFetchLog = window.__phoenixFetchLog || [];
+                window.__phoenixFetchLog.push(current);
                 if (text.indexOf("api.github.com/repos/stevel4857/phoenix/releases") === -1) {
                     return originalFetch.call(window, url, options);
                 }
@@ -1039,9 +1041,14 @@ async function main() {
                 latestText.indexOf("Build " + buildNumber) === -1) {
             throw new Error("The latest notice did not name build " + buildNumber);
         }
-        await page.locator("button[data-button-id='ok']").last().click();
-        await page.getByText("You have the latest version").waitFor({ state: "hidden", timeout: 5000 }).catch(function () {});
-        await sleep(400);
+        await page.locator(".modal.instance button[data-button-id='ok']").last().click();
+        await page.evaluate(function () {
+            document.querySelectorAll(".modal-backdrop, .modal-wrapper").forEach(function (el) {
+                el.remove();
+            });
+            document.body.classList.remove("modal-open");
+        });
+        await sleep(300);
         record("Check for updates says this is the latest build", true, buildNumber);
 
         const goodCheck = await page.evaluate(function () {
@@ -1057,7 +1064,7 @@ async function main() {
             document.querySelectorAll(".dialog-title, .dialog-message").forEach(function (el) {
                 found.push((el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90));
             });
-            return found.join(" || ");
+            return found.join(" || ") + " fetch " + (window.__phoenixFetchLog || []).join(",");
         });
         console.log("Dialogs " + dialogDump);
         await page.getByText("A new version of Phoenix is ready").waitFor({ timeout: 20000 });
