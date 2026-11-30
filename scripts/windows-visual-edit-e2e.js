@@ -205,6 +205,10 @@ async function dismissNotices(page) {
         if (popup) {
             popup.remove();
         }
+        const tour = document.querySelector(".phoenix-tour-overlay");
+        if (tour) {
+            tour.remove();
+        }
     });
 }
 
