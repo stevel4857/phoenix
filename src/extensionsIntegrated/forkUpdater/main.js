@@ -221,8 +221,23 @@ define(function (require, exports, module) {
         }
         return Phoenix.app.getCommandLineArgs().then(function (cli) {
             const args = (cli && cli.args) || [];
-            return args.some(function (arg) {
-                return String(arg || "").indexOf("--visual-edit-e2e") === 0;
+            if (!args || args.length < 2) {
+                return false;
+            }
+            const folder = String(args[1] || "").replace(/[\\/]+$/, "");
+            const marker = folder + "/.visual-edit-e2e";
+            let readable = marker;
+            if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
+                try {
+                    readable = Phoenix.VFS.getTauriVirtualPath(marker);
+                } catch (err) {
+                    readable = marker;
+                }
+            }
+            return new Promise(function (resolve) {
+                Phoenix.VFS.fs.stat(readable, function (err) {
+                    resolve(!err);
+                });
             });
         }, function () {
             return false;

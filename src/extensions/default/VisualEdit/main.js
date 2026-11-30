@@ -813,20 +813,35 @@ define(function (require, exports, module) {
     }
 
     /**
-     * The desktop test passes a picture path so Replace image can run without
-     * the Windows file window, which the test cannot click.
+     * The desktop test leaves a marker in the opened folder so Replace image
+     * can use a known picture without the Windows file window.
      * @param {Array.<string>} args
-     * @return {string}
+     * @return {Promise<string>}
      */
     function e2eImageArg(args) {
-        const prefix = "--visual-edit-e2e-image=";
-        for (let i = 0; i < args.length; i++) {
-            const arg = String(args[i] || "");
-            if (arg.indexOf(prefix) === 0) {
-                return arg.slice(prefix.length);
+        if (!args || args.length < 2) {
+            return Promise.resolve("");
+        }
+        const folder = String(args[1] || "").replace(/[\\/]+$/, "");
+        const marker = folder + "/.visual-edit-e2e";
+        let readable = marker;
+        if (Phoenix.VFS && Phoenix.VFS.getTauriVirtualPath) {
+            try {
+                readable = Phoenix.VFS.getTauriVirtualPath(marker);
+            } catch (err) {
+                readable = marker;
             }
         }
-        return "";
+        return new Promise(function (resolve) {
+            Phoenix.VFS.fs.readFile(readable, "utf8", function (err, data) {
+                if (err || !data) {
+                    resolve("");
+                    return;
+                }
+                const line = String(data).split(/\r?\n/)[0].trim();
+                resolve(line || (folder + "/incoming.png"));
+            });
+        });
     }
 
     /**
@@ -866,7 +881,8 @@ define(function (require, exports, module) {
             return Promise.resolve({ ok: false, url: "", needsFileInput: true });
         }
         return commandLineArgs().then(function (args) {
-            const e2eImage = e2eImageArg(args);
+            return e2eImageArg(args);
+        }).then(function (e2eImage) {
             if (e2eImage) {
                 return installImageFromPath(e2eImage, target);
             }

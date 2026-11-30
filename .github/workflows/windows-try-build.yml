@@ -70,6 +70,8 @@ jobs:
 
       - name: Test Visual Edit in the desktop app
         shell: pwsh
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 --remote-allow-origins=*
         run: |
           $exe = Get-ChildItem phoenix-desktop\src-tauri\target\release\*.exe |
             Where-Object { $_.Name -notmatch 'phnode|setup' } |

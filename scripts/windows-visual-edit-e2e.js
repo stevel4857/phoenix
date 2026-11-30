@@ -41,8 +41,24 @@ function sleep(ms) {
 /**
  * @return {Promise<void>}
  */
-async function waitForDebugger() {
+function logTail() {
+    try {
+        const text = fs.readFileSync(path.join(shotDir, "phoenix-out.txt"), "utf8");
+        return text.slice(-4000);
+    } catch (err) {
+        return "";
+    }
+}
+
+/**
+ * @param {import('child_process').ChildProcess} child
+ * @return {Promise<void>}
+ */
+async function waitForDebugger(child) {
     for (let i = 0; i < 90; i++) {
+        if (child.exitCode !== null) {
+            throw new Error("Phoenix exited early with " + child.exitCode + "\n" + logTail());
+        }
         try {
             const response = await fetch("http://127.0.0.1:9222/json/version");
             if (response.ok) {
@@ -53,7 +69,13 @@ async function waitForDebugger() {
         }
         await sleep(1000);
     }
-    throw new Error("Phoenix did not open a debugging port");
+    let ports = "";
+    try {
+        ports = require("child_process").execSync("netstat -ano | findstr 9222", { encoding: "utf8" });
+    } catch (err) {
+        ports = "port 9222 is not listening";
+    }
+    throw new Error("Phoenix did not open a debugging port\n" + ports + "\n" + logTail());
 }
 
 /**
@@ -148,20 +170,22 @@ async function main() {
     const imageFile = path.join(work, "incoming.png");
     console.log("Launching " + exePath);
     console.log("Project " + work);
-    const child = spawn(exePath, [
-        work,
-        "--visual-edit-e2e",
-        "--visual-edit-e2e-image=" + imageFile
-    ], {
+    fs.writeFileSync(path.join(work, ".visual-edit-e2e"), imageFile + "\n");
+    const logPath = path.join(shotDir, "phoenix-out.txt");
+    const log = fs.openSync(logPath, "a");
+    const child = spawn(exePath, [work], {
         env: Object.assign({}, process.env, {
             WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222 --remote-allow-origins=*"
         }),
-        stdio: "ignore"
+        stdio: ["ignore", log, log]
+    });
+    child.on("exit", function (code) {
+        console.log("Phoenix exited with " + code);
     });
     let browser = null;
     let exitCode = 1;
     try {
-        await waitForDebugger();
+        await waitForDebugger(child);
         browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
         const context = browser.contexts()[0];
         const page = await waitForEditor(context);
